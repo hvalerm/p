@@ -79,7 +79,7 @@ session_write_close();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Configurar local | OpenDoors</title>
-    <link rel="icon" type="image/png" href="../../../img/OpenDoors.png">
+    <link rel="icon" type="image/png" href="../../../img/SIM.png">
     <link rel="stylesheet" href="locales.css">
 </head>
 <body<?= $embed ? ' class="embebida"' : '' ?>>

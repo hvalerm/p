@@ -38,8 +38,9 @@ $menu = [];
 $scriptsModulos = [];
 $definicionesModulos = [];
 $menusEmpresa = [];
+$aliasConfiguracion = [];
 foreach ($empresas as $empresa) {
-    $menusEmpresa[(int) $empresa['id_empresa']] = ['principal' => [], 'configuracion' => []];
+    $menusEmpresa[(int) $empresa['id_empresa']] = ['principal' => []];
 }
 $noDisponibles = [];
 $deshabilitados = [];
@@ -58,6 +59,7 @@ try {
 }
 $iconoModulo = 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z';
 $iconoEmpresa = 'M4 2h12v20H4zM7 5v2h2V5zm4 0v2h2V5zM7 9v2h2V9zm4 0v2h2V9zm-4 4v2h2v-2zm4 0v2h2v-2zm-2 4v5h2v-5zm9-7h2v12h-2z';
+$iconoConfiguracion = 'M3 5h4V3h2v2h12v2H9v2H7V7H3zM3 11h12V9h2v2h4v2h-4v2h-2v-2H3zM3 17h6v-2h2v2h10v2H11v2H9v-2H3z';
 $carpetasModulos = scandir(__DIR__ . '/../Modulos');
 if ($carpetasModulos === false) {
     error_log('No se pudo leer el directorio de módulos.');
@@ -129,6 +131,16 @@ foreach ($modulos as $asignaciones) {
                 $principal = [$datosPrincipal[0], $datosPrincipal[2], $datosPrincipal[3] ?? null,
                     $datosPrincipal[4] ?? slug($datosPrincipal[0]), $datosPrincipal[1]];
                 $configuracion = $definicion['configuracion'];
+                $hijosPrincipal = $principal[1] ?? [];
+                $hijosConfiguracion = is_array($configuracion) ? ($configuracion[1] ?? []) : [];
+                $hijosPrincipal[] = ['Configuración', $hijosConfiguracion, null, 'configuracion', $iconoConfiguracion];
+                $principal[1] = $hijosPrincipal;
+                $clavePrincipal = $principal[3];
+                $claveConfiguracion = is_array($configuracion)
+                    ? ($configuracion[3] ?? slug((string) ($configuracion[0] ?? $nombreModulo)))
+                    : slug($nombreModulo);
+                $aliasConfiguracion['empresa-' . $idEmpresa . '/configuracion/' . $claveConfiguracion]
+                    = 'empresa-' . $idEmpresa . '/' . $clavePrincipal . '/configuracion';
                 if (isset($definicion['script'])) {
                     $scriptsModulos[$definicion['script']] = $definicion['script'];
                 }
@@ -136,8 +148,6 @@ foreach ($modulos as $asignaciones) {
             $prioridad = $definicion['prioridad'] ?? 1;
             $menusEmpresa[$idEmpresa]['principal'][] = ['prioridad' => $prioridad,
                 'item' => paginasEmpresa([$principal], $idEmpresa)[0]];
-            $menusEmpresa[$idEmpresa]['configuracion'][] = ['prioridad' => $prioridad,
-                'item' => paginasEmpresa([$configuracion], $idEmpresa)[0]];
             if (!isset($definicionesModulos[$claveModulo]) || isset($definicion['guia'])) {
                 $definicionesModulos[$claveModulo] = $definicion;
             }
@@ -149,17 +159,11 @@ foreach ($modulos as $asignaciones) {
     }
 }
 usort($definicionesModulos, fn(array $a, array $b): int => ($a['prioridad'] ?? 1) <=> ($b['prioridad'] ?? 1));
-$iconoConfiguracion = 'M3 5h4V3h2v2h12v2H9v2H7V7H3zM3 11h12V9h2v2h4v2h-4v2h-2v-2H3zM3 17h6v-2h2v2h10v2H11v2H9v-2H3z';
 foreach ($empresas as $empresa) {
     $idEmpresa = (int) $empresa['id_empresa'];
     $principal = $menusEmpresa[$idEmpresa]['principal'];
-    $configuracion = $menusEmpresa[$idEmpresa]['configuracion'];
     usort($principal, fn(array $a, array $b): int => $a['prioridad'] <=> $b['prioridad']);
-    usort($configuracion, fn(array $a, array $b): int => $a['prioridad'] <=> $b['prioridad']);
     $hijos = array_column($principal, 'item');
-    if ($configuracion) {
-        $hijos[] = ['Configuración', array_column($configuracion, 'item'), null, 'configuracion', $iconoConfiguracion];
-    }
     $menu[] = [$empresa['nombre_empresa'], $iconoEmpresa, $hijos, null, 'empresa-' . $idEmpresa];
 }
 $menu[] = ['Soporte', 'M12 2a10 10 0 0 0-10 10v6h6v-8H4a8 8 0 0 1 16 0h-4v8h4a4 4 0 0 1-4 4h-4v2h4a6 6 0 0 0 6-6v-6A10 10 0 0 0 12 2z', [
@@ -250,11 +254,33 @@ foreach ($menu as $indice => $entrada) {
 
 $validas['configuracion-cuenta'] = ['Configuración de cuenta'];
 if (!isset($validas[$actual])) {
+    foreach ($aliasConfiguracion as $rutaAnterior => $rutaNueva) {
+        if ($actual === $rutaAnterior) {
+            header('Location: ?seccion=' . rawurlencode($rutaNueva));
+            exit;
+        }
+        if (str_starts_with($actual, $rutaAnterior . '/')) {
+            header('Location: ?seccion=' . rawurlencode($rutaNueva . substr($actual, strlen($rutaAnterior))));
+            exit;
+        }
+    }
     $seccionAnterior = null;
     if (!$multiempresa && count($empresas) === 1) {
         $seccionAnterior = 'empresa-' . (int) $empresas[0]['id_empresa'] . '/' . $actual;
     } elseif (preg_match('~^(configuracion/)?([^/]+)/empresa-([1-9][0-9]*)(/.*)?$~', $actual, $partes)) {
         $seccionAnterior = 'empresa-' . $partes[3] . '/' . $partes[1] . $partes[2] . ($partes[4] ?? '');
+    }
+    if ($seccionAnterior !== null) {
+        foreach ($aliasConfiguracion as $rutaAnterior => $rutaNueva) {
+            if ($seccionAnterior === $rutaAnterior) {
+                header('Location: ?seccion=' . rawurlencode($rutaNueva));
+                exit;
+            }
+            if (str_starts_with($seccionAnterior, $rutaAnterior . '/')) {
+                header('Location: ?seccion=' . rawurlencode($rutaNueva . substr($seccionAnterior, strlen($rutaAnterior))));
+                exit;
+            }
+        }
     }
     if ($seccionAnterior !== null && isset($validas[$seccionAnterior])) {
         header('Location: ?seccion=' . rawurlencode($seccionAnterior));
@@ -269,7 +295,7 @@ if (!isset($validas[$actual])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Orquestista | Administrar Alojamiento</title>
-    <link rel="icon" type="image/png" href="../img/OpenDoors.png">
+    <link rel="icon" type="image/png" href="../img/SIM.png">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Segoe UI', Roboto, Arial, sans-serif; background: #f2f5f7; color: #1b2a35; min-height: 100vh; }
@@ -413,7 +439,6 @@ if (!isset($validas[$actual])) {
                                 <li><b><?= $h($moduloGuia['principal'][0]) ?></b></li>
                             <?php endif; ?>
                         <?php endforeach; ?>
-                        <li>⚙️ <b>Configuración</b> — <span>Administra los módulos dentro de cada empresa.</span></li>
                         <li>🎧 <b>Soporte</b> — <span>Estamos aquí para ayudarte.</span>
                             <ul>
                                 <li><b>Contacto</b> — <span>Encuentra cómo comunicarte con nosotros.</span></li>

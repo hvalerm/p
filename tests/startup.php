@@ -1209,7 +1209,7 @@ recFin();
     comprobarStartup(preg_match('~<button[^>]*aria-expanded="true"[^>]*>(?:(?!</button>).)*<span class="label">Empresa actualizada</span>(?:(?!</button>).)*</button>\s*<div class="sub"><ul><li class="sub-vacio">No hay módulos asignados a esta empresa\.~s', $sinModulos['body']) === 1
         && !str_contains($sinModulos['body'], '<span class="label">Configuración</span>'),
         'Una empresa sin módulos debe mostrar el aviso dentro de su menú.');
-    $response = $request(['seccion' => 'empresa-3/configuracion/gestalo/locales'], $panel);
+    $response = $request(['seccion' => 'empresa-3/gestalo/configuracion/locales'], $panel);
     comprobarStartup(!str_contains($response['body'], '<h2>Configuración › GESTALO › Lugares</h2>'),
         'Abre la configuración de Locales sin tener GESTALO asignado.');
     $pdo->exec('INSERT INTO empresas_modulos (idEmpresa, idModulo, habilitado) VALUES (3, 1, 1)');
@@ -1255,7 +1255,7 @@ PHP);
     $pdo->exec('INSERT INTO empresas_modulos (idEmpresa, idModulo, habilitado) VALUES (3, 4, 1)');
     $response = $request(['seccion' => 'empresa-3/modulo-prueba/prueba'], $panel);
     comprobarStartup(str_contains($response['body'], 'src="../Modulos/ModuloPrueba/Nucleo/pagina.php?empresa=3&amp;embed=1"')
-        && str_contains($response['body'], 'empresa-3/configuracion/modulo-prueba/ajustes')
+        && str_contains($response['body'], 'empresa-3/modulo-prueba/configuracion/ajustes')
         && $request([], 'Modulos/ModuloPrueba/Nucleo/pagina.php')['body'] === 'Modulo funcional',
         'Un módulo nuevo habilitado no carga sus menús y página sin cambios en Orquestista.');
     $pdo->exec('UPDATE empresas_modulos SET habilitado = 0 WHERE idEmpresa = 3 AND idModulo = 4');
@@ -1277,7 +1277,7 @@ PHP);
         && $request([], 'composer.json')['status'] === 403
         && $request([], 'composer.lock')['status'] === 403,
         'Las dependencias y sus manifiestos no deben publicarse por HTTP.');
-    $response = $request(['seccion' => 'empresa-3/configuracion/opendoors/locales'], $panel);
+    $response = $request(['seccion' => 'empresa-3/puertas-prueba/configuracion/locales'], $panel);
     $listaConfig = 'ModoOrquestista/Configuracion/OpenDoors/locales.php';
     $editarConfig = 'ModoOrquestista/Configuracion/OpenDoors/configuracionLocal.php';
     comprobarStartup(!str_contains($response['body'], 'Configuracion/OpenDoors/locales.php?embed=1')
@@ -1299,33 +1299,20 @@ PHP);
         && str_contains($response['body'], '<script src="../Modulos/OpenDoors/menuLateral.js"></script>')
         && str_contains($response['body'], 'data-lista-id="opendoors-lugares-3"'),
         'El menú principal debe mostrar Lugares con su icono original.');
-    preg_match('~<span class="label">Configuración</span>(.*?)<span class="label">Soporte</span>~s', $response['body'], $bloque);
-    $submenu = $bloque[1] ?? '';
-    $posOpenDoorsConfig = strpos($submenu, '<span class="label">OpenDoors</span>');
-    $posGestaloConfig = strpos($submenu, '<span class="label">GESTALO</span>');
-    comprobarStartup($posOpenDoorsConfig !== false && $posGestaloConfig !== false && $posOpenDoorsConfig < $posGestaloConfig,
-        'OpenDoors debe aparecer antes de GESTALO en Configuración.');
-    preg_match('~<svg class="ico"[^>]*><path d="([^"]+)"/></svg><span class="label">Puertas &amp; &lt;Prueba&gt;</span>~', $response['body'], $iconoPrincipal);
-    preg_match('~<svg class="ico"[^>]*><path d="([^"]+)"/></svg><span class="label">OpenDoors</span>~', $submenu, $iconoConfiguracion);
-    comprobarStartup(isset($iconoPrincipal[1], $iconoConfiguracion[1]) && $iconoPrincipal[1] === $iconoConfiguracion[1],
-        'OpenDoors debe usar el mismo icono SVG en el menú principal y en Configuración.');
-    foreach (['OpenDoors' => 'opendoors', 'GESTALO' => 'gestalo'] as $nombre => $clave) {
-        comprobarStartup(preg_match('~<button[^>]*aria-expanded="false"[^>]*><svg class="ico"[^>]*><path d="[^"]+"/></svg><span class="label">' . $nombre
-            . '</span>(?:(?!</button>).)*</button><div class="sub"><ul><li><a href="\?seccion=empresa-3/configuracion/' . $clave
-            . '/locales"[^>]*><svg class="ico"[^>]*><path d="M3 10h18v11H3zm2-6h14v4H5zm4 9h6v8H9z"/></svg><span class="label">Lugares</span>~s', $submenu) === 1,
-            'Configuración debe desplegar ' . $nombre . ' con su imagen y el submenú Locales con su icono.');
-    }
-    comprobarStartup(str_contains($submenu, 'href="?seccion=empresa-3/configuracion/modulo-3"')
-        && str_contains($submenu, '<span class="label">Otro &amp; &lt;modulo&gt;</span>'),
-        'Configuración también debe ofrecer los demás módulos asignados.');
-    $response = $request(['seccion' => 'empresa-3/configuracion/opendoors/locales'], $panel);
+    comprobarStartup(str_contains($response['body'], '<span class="label">Configuración</span>')
+        && str_contains($response['body'], 'href="?seccion=empresa-3/puertas-prueba/configuracion/locales"')
+        && str_contains($response['body'], 'href="?seccion=empresa-3/gestalo/configuracion/locales"')
+        && str_contains($response['body'], 'empresa-3/modulo-3/configuracion')
+        && str_contains($response['body'], '<span class="label">Otro &amp; &lt;modulo&gt;</span>'),
+        'Cada módulo debe incluir su propio submenú Configuración.');
+    $response = $request(['seccion' => 'empresa-3/puertas-prueba/configuracion/locales'], $panel);
     comprobarStartup($response['status'] === 200
-        && str_contains($response['body'], '<strong>Empresa actualizada › Configuración › OpenDoors › Lugares</strong>')
+        && str_contains($response['body'], '<strong>Empresa actualizada › Puertas &amp; &lt;Prueba&gt; › Configuración › Lugares</strong>')
         && str_contains($response['body'], 'src="Configuracion/OpenDoors/locales.php?empresa=3&amp;embed=1"'),
-        'El enlace Locales no abre su sección dentro de Configuración.');
+        'El enlace Locales abre la configuración dentro de su módulo.');
     $enlaceAnterior = $request(['seccion' => 'configuracion/opendoors/locales'], $panel);
     comprobarStartup($enlaceAnterior['status'] === 302
-        && rawurldecode($enlaceAnterior['location']) === '?seccion=empresa-3/configuracion/opendoors/locales',
+        && rawurldecode($enlaceAnterior['location']) === '?seccion=empresa-3/puertas-prueba/configuracion/locales',
         'Un enlace anterior de una empresa debe redirigir a la nueva organización.');
     $lista = $request(['embed' => '1'], $listaConfig);
     $empresaConfig = htmlspecialchars($pdo->query('SELECT nombreEmpresa FROM empresas WHERE idEmpresa = 3')->fetchColumn(), ENT_QUOTES, 'UTF-8');
@@ -1381,7 +1368,7 @@ PHP);
         && str_contains($lista['body'], '<dt>Eliminado</dt><dd>Sí</dd>')
         && str_contains($editadoConfig['body'], '<option value="1" selected>Sí</option>'),
         'El guardado no vuelve al listado embebido o no refleja los cambios con una confirmación única.');
-    $panelLocales = $request(['seccion' => 'empresa-3/configuracion/opendoors/locales'], $panel);
+    $panelLocales = $request(['seccion' => 'empresa-3/puertas-prueba/configuracion/locales'], $panel);
     comprobarStartup($leerLocalesMenu($lista) === [['id' => 4, 'nombre' => 'Local <especial>']]
         && str_contains($panelLocales['body'], 'data-lista-modulo="empresa-3/puertas-prueba/locales"')
         && !str_contains($panelLocales['body'], 'seccion=empresa-3/puertas-prueba/locales/local-3'),
@@ -1402,11 +1389,11 @@ PHP);
     comprobarStartup($leerLocalesMenu($request(['embed' => '1'], $listaConfig)) === [
         ['id' => 4, 'nombre' => 'Local <especial>'], ['id' => 3, 'nombre' => 'Local del anfitrion'],
     ], 'El local restaurado debe volver a incluirse en la actualización del menú lateral.');
-    $response = $request(['seccion' => 'empresa-3/configuracion/gestalo/locales'], $panel);
+    $response = $request(['seccion' => 'empresa-3/gestalo/configuracion/locales'], $panel);
     comprobarStartup($response['status'] === 200
-        && str_contains($response['body'], '<h2>Empresa actualizada › Configuración › GESTALO › Lugares</h2>')
-        && str_contains($response['body'], 'href="?seccion=empresa-3/configuracion/gestalo/locales" style="--d:3" class="active"'),
-        'El enlace Locales de GESTALO no abre su propia sección dentro de Configuración.');
+        && str_contains($response['body'], '<h2>Empresa actualizada › GESTALO › Configuración › Lugares</h2>')
+        && str_contains($response['body'], 'href="?seccion=empresa-3/gestalo/configuracion/locales" style="--d:3" class="active"'),
+        'El enlace Locales de GESTALO abre su propia sección dentro del módulo.');
     $response = $request([], $panel);
     $posOpenDoors = strpos($response['body'], '<span class="label">Puertas &amp; &lt;Prueba&gt;</span>');
     $posGestalo = strpos($response['body'], '<span class="label">GESTALO</span>');
@@ -1442,7 +1429,7 @@ PHP);
         'El título no identifica la sección de soporte.');
     $restaurarInfo = 'ModoOrquestista/Configuracion/OpenDoors/RestaurarInformacion.php';
     $embedInfo = ['embed' => '1'];
-    $response = $request(['seccion' => 'empresa-3/configuracion/opendoors/restaurar-informacion'], $panel);
+    $response = $request(['seccion' => 'empresa-3/puertas-prueba/configuracion/restaurar-informacion'], $panel);
     comprobarStartup(str_contains($response['body'], 'src="Configuracion/OpenDoors/RestaurarInformacion.php?empresa=3&amp;embed=1"'),
         'Configuración de OpenDoors no abre Restaurar información.');
     $pdo->exec("INSERT INTO locales (idLocal, idEmpresa, nombreLocal, direccionLocal, eliminado)
@@ -1987,15 +1974,15 @@ PHP);
     $menuEmpresaUno = substr($panelMulti['body'], $posicionesEmpresa[2],
         strpos($panelMulti['body'], '<span class="label">Soporte</span>') - $posicionesEmpresa[2]);
     comprobarStartup(str_contains($menuEmpresaUno, 'empresa-1/puertas-prueba/locales/local-1')
-        && str_contains($menuEmpresaUno, 'empresa-1/configuracion/opendoors/locales')
+        && str_contains($menuEmpresaUno, 'empresa-1/puertas-prueba/configuracion/locales')
         && !str_contains($menuEmpresaUno, 'empresa-3/puertas-prueba/locales/'),
         'La primera empresa debe contener sus módulos, configuración y lugares propios.');
     comprobarStartup(str_contains($menuEmpresaTres, 'empresa-3/puertas-prueba/locales/')
-        && str_contains($menuEmpresaTres, 'empresa-3/configuracion/gestalo/locales')
+        && str_contains($menuEmpresaTres, 'empresa-3/gestalo/configuracion/locales')
         && !str_contains($menuEmpresaTres, 'empresa-1/puertas-prueba/'),
         'La tercera empresa debe contener únicamente sus propios módulos y lugares.');
     comprobarStartup(str_contains($menuEmpresaDos, 'La licencia del módulo expiró.')
-        && str_contains($menuEmpresaDos, 'empresa-2/configuracion/modulo-2')
+        && !str_contains($menuEmpresaDos, 'empresa-2/modulo-2/configuracion')
         && !str_contains($menuEmpresaDos, 'empresa-2/puertas-prueba/dashboard'),
         'Cada empresa debe mostrar el aviso en sus módulos vencidos sin exponer sus funciones.');
     comprobarStartup(substr_count($panelMulti['body'], '<script src="../Modulos/OpenDoors/menuLateral.js"></script>') === 1,
@@ -2008,7 +1995,7 @@ PHP);
     $sinModulosMulti = $request([], 'ModoOrquestista/Orquestista');
     comprobarStartup(str_contains($sinModulosMulti['body'], '<span class="label">Configurada</span>')
         && str_contains($sinModulosMulti['body'], 'No hay módulos asignados a esta empresa.')
-        && !str_contains($sinModulosMulti['body'], 'empresa-2/configuracion/'),
+        && !str_contains($sinModulosMulti['body'], 'empresa-2/modulo-2/configuracion'),
         'Una empresa sin módulos debe permanecer visible también en una cuenta multempresa.');
     $pdo->exec('UPDATE empresas_modulos SET habilitado = 1 WHERE idEmpresa = 2');
     $seccionEmpresa = $request(['seccion' => 'empresa-1/puertas-prueba/dashboard'], 'ModoOrquestista/Orquestista');

@@ -29,7 +29,10 @@ construir sus opciones para la empresa recibida, no para la empresa de sesion.
 La funcion devuelve un arreglo con:
 
 - principal: [titulo, icono SVG (path), hijos, pagina opcional, clave opcional]
-- configuracion: [titulo, hijos, pagina opcional, clave, icono SVG (path)]
+- configuracion: [titulo, hijos, pagina opcional, clave, icono SVG (path)].
+  Esta configuracion se incorpora dentro del propio modulo como un submenu
+  llamado Configuracion. El panel ya no muestra una opcion general de
+  configuracion por empresa que agrupe varios modulos.
 - prioridad opcional: numero menor aparece antes; el valor por defecto es 1.
 - script opcional: URL del JavaScript del modulo, relativa a Orquestista.
 - guia opcional: ruta absoluta a un fragmento PHP para la pagina de inicio.

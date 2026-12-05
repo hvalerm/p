@@ -7,6 +7,12 @@ Antes de modificar un flujo, revisar los archivos indicados y conservar las
 autorizaciones, los filtros por empresa y las transacciones existentes.
 Actualizar esta guia si cambia la estructura o el funcionamiento descrito.
 
+FormasDeOptimizacionDeRendimiento.txt contiene las posibles futuras
+optimizaciones de rendimiento, sus beneficios, riesgos y estado.
+Cuando se encuentre una optimizacion o se culmine su implementacion,
+actualizar ese archivo segun corresponda, incluyendo la validacion y los
+resultados. Las propuestas no deben confundirse con cambios ya aplicados.
+
 1. PROPOSITO Y ESTRUCTURA
 
 Aplicacion PHP que permite a una cuenta operar los modulos asignados a sus
@@ -82,8 +88,11 @@ contrato del menu. No fijar nombres de bases en el codigo.
 
 ModoOrquestista\Orquestista.php exige sesion, obtiene las empresas habilitadas
 vinculadas y las asignaciones de modulos habilitadas por empresa. Agrupa el
-menu por empresa; dentro muestra las opciones de cada modulo y Configuracion.
-Soporte y configuracion de cuenta son opciones generales.
+menu por empresa; dentro muestra directamente las opciones de cada modulo.
+Cada modulo habilitado incluye un submenu Configuracion propio, construido
+desde el campo configuracion que devuelve su menuLateral.php. Ya no existe
+un submenu general de la empresa que agrupe la configuracion de todos los
+modulos. Soporte y configuracion de cuenta siguen siendo opciones generales.
 
 Para cada modulo habilitado globalmente, el panel carga su menuLateral.php,
 que devuelve una funcion llamada por asignacion con el modulo y nombre web.
@@ -91,6 +100,10 @@ Esta devuelve principal y configuracion; puede aportar prioridad, script y
 guia. Una prioridad menor se muestra primero. Las opciones contienen titulo,
 hijos, pagina y clave, ademas de iconos y campos opcionales para listas. Las
 claves identifican las secciones y deben evitar colisiones dentro del menu.
+La estructura nueva debe ser Empresa > Modulo > Configuracion > opciones.
+Las rutas de configuracion quedan dentro del modulo, por ejemplo
+empresa-3/puertas-prueba/configuracion/locales. Las rutas antiguas
+empresa-X/configuracion/modulo/opcion se redirigen a la estructura nueva.
 
 El panel agrega la empresa a las paginas y abre la pagina seleccionada en un
 iframe con embed=1; seccion identifica la opcion activa. OpenDoors construye
@@ -202,7 +215,9 @@ migraciones\seguimiento_aperturas.txt.
 8. RUTAS, CONFIGURACION Y PRUEBAS
 
 URL_BASE es obligatoria y define la URL publica en
-util\Configuracion\DatosWeb.php. .htaccess conserva rutas publicas y aliases
+util\Configuracion\DatosWeb.php. El icono de la aplicacion (favicon de las
+ventanas y pestanas del navegador) es img\SIM.png y debe usarse en las paginas
+del sistema. .htaccess conserva rutas publicas y aliases
 de ModoOrquestista\OpenDoors hacia Modulos\OpenDoors\Nucleo, y rutas de
 configuracion hacia Modulos\OpenDoors\Configuracion. Los archivos de entrada
 en ApiSystem\ delegan a los endpoints del modulo. Las reglas requieren

@@ -12,6 +12,8 @@ $embed = isset($_GET['embed']) || isset($_POST['embed']);
 $local = null;
 $error = '';
 $creado = null;
+$telefonoSoporte = null;
+$errorTelefonoSoporte = false;
 $desde = is_string($_POST['activo_desde'] ?? null) ? trim($_POST['activo_desde']) : '';
 $hasta = is_string($_POST['activo_hasta'] ?? null) ? trim($_POST['activo_hasta']) : '';
 
@@ -34,12 +36,23 @@ try {
     $pdo = getOpenDoorsPDO();
     if ($idLocal) {
         $stmt = $pdo->prepare(
-            'SELECT l.idLocal AS id_local, l.idEmpresa AS id_empresa, l.nombreLocal AS nombre_local, l.direccionLocal AS direccion_local, ? AS nombre_empresa, l.habilitado, l.zonaHoraria
+            'SELECT l.idLocal AS id_local, l.idEmpresa AS id_empresa, l.nombreLocal AS nombre_local, l.direccionLocal AS direccion_local,
+                    l.latitud, l.longitud, ? AS nombre_empresa, l.habilitado, l.zonaHoraria
              FROM v_od_locales l
              WHERE l.idLocal = ? AND l.idEmpresa = ? AND l.eliminado = 0'
         );
         $stmt->execute([$empresaOpenDoors['nombre_empresa'], $idLocal, (int) $empresaOpenDoors['id_empresa']]);
         $local = $stmt->fetch() ?: null;
+    }
+    $requiereConsentimientoUbicacion = $local
+        && ($local['latitud'] === null || $local['longitud'] === null);
+    if ($requiereConsentimientoUbicacion) {
+        try {
+            $telefonoSoporte = obtenerTelefonoSoporte(getPDO());
+        } catch (PDOException $e) {
+            error_log('Error al obtener el teléfono de soporte en CrearAccesoLocal: ' . $e->getMessage());
+            $errorTelefonoSoporte = true;
+        }
     }
 
     if ($local && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -47,6 +60,8 @@ try {
         $d2 = fechaAccesoEnUtc($hasta, $local['zonaHoraria']);
         if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
             $error = 'Solicitud no válida. Recarga la página e inténtalo de nuevo.';
+        } elseif ($requiereConsentimientoUbicacion && ($_POST['acepta_sin_ubicacion'] ?? '') !== '1') {
+            $error = 'Debes aceptar que el acceso permitirá abrir la puerta desde cualquier ubicación mientras el local no tenga coordenadas.';
         } elseif (!$d1 || !$d2) {
             $error = 'Ingresa fechas y horas válidas. Las horas omitidas o repetidas por un cambio de horario no se aceptan.';
         } elseif ($d2 <= $d1) {
@@ -81,6 +96,11 @@ try {
 }
 $urlLista = urlEmpresaOpenDoors('SeleccionarLocalAcceso' . ($embed ? '?embed=1' : ''), (int) $empresaOpenDoors['id_empresa']);
 $urlVolver = urlEmpresaOpenDoors('../Locales/localSeleccionado?id=' . (int) $idLocal . ($embed ? '&embed=1' : ''), (int) $empresaOpenDoors['id_empresa']);
+$urlSoporte = $telefonoSoporte !== null
+    ? 'https://wa.me/' . $telefonoSoporte . '?text=' . rawurlencode(
+        'Hola, necesito configurar las coordenadas del local "' . ($local['nombre_local'] ?? '') . '" en OpenDoors.'
+    )
+    : null;
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -103,6 +123,10 @@ $urlVolver = urlEmpresaOpenDoors('../Locales/localSeleccionado?id=' . (int) $idL
         .btn { display: inline-block; border: none; border-radius: 8px; padding: 12px 22px; font: inherit; font-weight: 600; color: #fff; background: #3a8fb7; cursor: pointer; text-decoration: none; }
         .btn:hover { background: #2f7897; }
         .btn.enlace { background: #6b7a86; }
+        .consentimiento { margin: 8px 0 14px; padding: 14px; border: 1px solid #e6a23c; border-radius: 8px; background: #fff8e8; color: #604214; line-height: 1.45; }
+        .consentimiento label { display: flex; align-items: flex-start; gap: 10px; margin: 0; color: inherit; }
+        .consentimiento input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: #3a8fb7; }
+        .aviso-soporte { margin-top: 10px; color: #6b7a86; font-size: .9rem; }
         .error { background: #fdecea; color: #b3261e; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
         .ok { background: #e6f4ea; color: #1e7e34; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
         .linkfila { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
@@ -155,6 +179,22 @@ $urlVolver = urlEmpresaOpenDoors('../Locales/localSeleccionado?id=' . (int) $idL
                     <label>Activo hasta
                         <input type="datetime-local" name="activo_hasta" required value="<?= $h($hasta) ?>">
                     </label>
+                    <?php if ($requiereConsentimientoUbicacion): ?>
+                        <div class="consentimiento">
+                            <label for="aceptaSinUbicacion">
+                                <input type="checkbox" id="aceptaSinUbicacion" name="acepta_sin_ubicacion" value="1"
+                                    <?= ($_POST['acepta_sin_ubicacion'] ?? '') === '1' ? 'checked' : '' ?> required>
+                                <span>Entiendo y acepto que, al no estar configuradas las coordenadas del local, el huésped podrá abrir la puerta desde cualquier ubicación. La empresa no se responsabiliza por aperturas realizadas fuera del local. Para restringir la apertura por ubicación, debo contactar a soporte para configurar las coordenadas.</span>
+                            </label>
+                            <?php if ($urlSoporte !== null): ?>
+                                <p style="margin-top:10px"><a class="btn wsp" href="<?= $h($urlSoporte) ?>" target="_blank" rel="noopener">Contactar a soporte por WhatsApp</a></p>
+                            <?php else: ?>
+                                <p class="aviso-soporte"><?= $errorTelefonoSoporte
+                                    ? 'No se pudo consultar el contacto de soporte. Inténtalo más tarde.'
+                                    : 'El contacto de WhatsApp de soporte no está disponible por el momento.' ?></p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
                     <div class="acciones">
                         <button type="submit" class="btn">Crear acceso</button>
                         <a class="btn enlace" href="<?= $h($urlVolver) ?>">Cancelar</a>

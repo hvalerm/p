@@ -1688,11 +1688,38 @@ PHP);
         && $pdo->query('SELECT zonaHoraria FROM locales WHERE idLocal = 3 AND idEmpresa = 3')->fetchColumn() === 'Asia/Tokyo',
         'La ficha no debe permitir modificar la zona horaria mediante POST.');
     $crearAcceso = 'ModoOrquestista/OpenDoors/Accesos/CrearAccesoLocal';
+    $pdo->exec("INSERT OR REPLACE INTO soporte (idSoporte, telefonoContacto) VALUES (1, '+51987654321')");
+    $pdo->exec("UPDATE locales SET latitud = '-12.1234567', longitud = NULL WHERE idLocal = 3");
     $response = $request(['id' => '3'], $crearAcceso);
-    $response = $request(['id' => '3'], $crearAcceso, post: [
-        'csrf' => $csrf($response),
+    comprobarStartup($response['status'] === 200
+        && str_contains($response['body'], 'name="acepta_sin_ubicacion" value="1"')
+        && str_contains($response['body'], 'required')
+        && str_contains($response['body'], 'href="https://wa.me/51987654321?text=')
+        && str_contains($response['body'], 'desde cualquier ubicación'),
+        'Un local sin longitud debe exigir consentimiento e incluir el enlace de soporte.');
+    $pdo->exec("UPDATE locales SET latitud = NULL, longitud = '-77.1234567' WHERE idLocal = 3");
+    $soloLatitudNula = $request(['id' => '3'], $crearAcceso);
+    comprobarStartup(str_contains($soloLatitudNula['body'], 'name="acepta_sin_ubicacion" value="1"'),
+        'Un local sin latitud también debe exigir consentimiento.');
+    $pdo->exec("UPDATE locales SET latitud = '-12.1234567', longitud = '-77.1234567' WHERE idLocal = 3");
+    $coordenadasCompletas = $request(['id' => '3'], $crearAcceso);
+    comprobarStartup(!str_contains($coordenadasCompletas['body'], 'name="acepta_sin_ubicacion"'),
+        'No debe exigir consentimiento cuando ambas coordenadas están definidas.');
+    $pdo->exec("UPDATE locales SET latitud = NULL, longitud = '-77.1234567' WHERE idLocal = 3");
+    $accesosAntesSinConsentimiento = (int) $pdo->query('SELECT COUNT(*) FROM accesos WHERE idEmpresa = 3')->fetchColumn();
+    $sinConsentimiento = $request(['id' => '3'], $crearAcceso, post: [
+        'csrf' => $csrf($soloLatitudNula),
         'activo_desde' => '2000-01-02T03:04',
         'activo_hasta' => '2099-01-02T03:04',
+    ]);
+    comprobarStartup(str_contains($sinConsentimiento['body'], 'Debes aceptar que el acceso permitirá abrir')
+        && (int) $pdo->query('SELECT COUNT(*) FROM accesos WHERE idEmpresa = 3')->fetchColumn() === $accesosAntesSinConsentimiento,
+        'No debe crear un acceso sin el consentimiento requerido cuando faltan coordenadas.');
+    $response = $request(['id' => '3'], $crearAcceso, post: [
+        'csrf' => $csrf($soloLatitudNula),
+        'activo_desde' => '2000-01-02T03:04',
+        'activo_hasta' => '2099-01-02T03:04',
+        'acepta_sin_ubicacion' => '1',
     ]);
     $nuevoAcceso = $pdo->query('SELECT idAcceso, token, activoDesde, activoHasta FROM accesos WHERE idEmpresa = 3')->fetch(PDO::FETCH_ASSOC);
     comprobarStartup($response['status'] === 200 && $nuevoAcceso !== false,
@@ -1710,6 +1737,7 @@ PHP);
         && str_contains($response['body'], 'id="btnCopiar"')
         && str_contains($response['body'], 'id="linkAcceso">' . $enlaceEsperado . '</div>'),
         'La confirmacion muestra el token separado o no permite copiar el enlace.');
+    $pdo->exec('DELETE FROM soporte');
     $listado = $request([], 'ModoOrquestista/OpenDoors/Accesos/listarAccesos');
     $instruccion = strpos($listado['body'], 'Seleccione un acceso para editarlo');
     $tabla = strpos($listado['body'], '<table>');

@@ -219,6 +219,10 @@ lectura GPS. Si falta cualquiera de las coordenadas del lugar, la apertura
 continua sin validacion GPS. Si las coordenadas estan definidas, pero faltan
 permiso, ubicacion o precision validos, o se esta fuera del area, se bloquea
 la apertura y se informa el motivo.
+Al crear un acceso para un local sin alguna coordenada se exige confirmar que
+el huesped podra abrir desde cualquier ubicacion y que la empresa no se
+responsabiliza por aperturas fuera del local; se ofrece contacto a soporte
+por WhatsApp para configurar las coordenadas.
 La geolocalizacion requiere HTTPS (o localhost) y permiso del usuario. La
 precision es una estimacion: un margen grande amplia el area admitida y los
 datos del navegador se pueden manipular; no prueban la presencia fisica.

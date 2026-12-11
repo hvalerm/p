@@ -79,6 +79,7 @@ try {
         'util/Seguridad/enc.php', 'util/Seguridad/verificar.php', 'util/Seguridad/seguridad.php', 'util/Seguridad/modulos.php', 'util/Seguridad/intentos_login.php',
         'util/Seguridad/sesion_persistente.php',
         'util/Seguridad/estado_modulo.php',
+        'util/Interfaz/actualizacionVisual.js',
         'util/Cuentas/recuperar_comun.php',
         'util/Configuracion/DatosWeb.php', 'util/Soporte/contacto.php', 'util/BaseDatos/db.php',
         'ApiSystem/api_board.php', 'ApiSystem/api_microcontrolador.php',
@@ -91,6 +92,7 @@ try {
         'Modulos/OpenDoors/Nucleo/ApiSystem/api_board.php', 'Modulos/OpenDoors/Nucleo/ApiSystem/api_microcontrolador.php',
         'Modulos/OpenDoors/Nucleo/ApiSystem/api_restore.php', 'Modulos/OpenDoors/Nucleo/ApiSystem/ordenDeApertura_porLinkAcceso.php',
         'Modulos/OpenDoors/Nucleo/util/aperturas.php', 'Modulos/OpenDoors/Nucleo/util/vigencia_accesos.php',
+        'Modulos/OpenDoors/Nucleo/util/listado_accesos.php',
         'Modulos/OpenDoors/Nucleo/util/estado_dispositivo.php',
         'Modulos/OpenDoors/Nucleo/util/estado_temporal.php',
         'Modulos/OpenDoors/Nucleo/util/monitor_apertura.php',
@@ -174,6 +176,8 @@ function getPDO(): PDO {
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
         $pdo->exec("PRAGMA foreign_keys = ON");
+        $pdo->sqliteCreateCollation("utf8mb4_unicode_ci", "strcasecmp");
+        $pdo->sqliteCreateFunction("CONCAT", static fn(...$valores): string => implode("", $valores));
     }
     return $pdo;
 }');

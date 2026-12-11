@@ -1,0 +1,135 @@
+(function () {
+    'use strict';
+
+    window.iniciarActualizacionVisual = function (opciones) {
+        var generacion = 0;
+        var temporizador = null;
+        var peticion = null;
+        var activa = false;
+        var suspendida = false;
+        var bloqueada = false;
+        var estadoDenegado = null;
+        var agotada = false;
+        var intentos = 0;
+
+        function visible() {
+            if (suspendida || document.hidden) return false;
+            var vista = window;
+            try {
+                while (vista.frameElement) {
+                    var marco = vista.frameElement;
+                    var padre = marco.ownerDocument.defaultView;
+                    if (marco.ownerDocument.hidden || !marco.isConnected) return false;
+                    for (var elemento = marco; elemento; elemento = elemento.parentElement) {
+                        var estilo = padre.getComputedStyle(elemento);
+                        if (estilo.display === 'none' || estilo.visibility === 'hidden'
+                            || estilo.visibility === 'collapse') return false;
+                    }
+                    vista = padre;
+                }
+            } catch (error) {
+                if (error.name !== 'SecurityError') throw error;
+            }
+            return true;
+        }
+
+        function programar(demora) {
+            clearTimeout(temporizador);
+            temporizador = setTimeout(consultar, demora);
+        }
+
+        async function consultar() {
+            temporizador = null;
+            if (!activa || bloqueada || agotada || peticion) return;
+            var ciclo = generacion;
+            var actual = new AbortController();
+            peticion = actual;
+            var limite = setTimeout(function () { actual.abort(); }, 10000);
+            try {
+                var respuesta = await fetch(opciones.url, {
+                    cache: 'no-store', redirect: 'error', signal: actual.signal
+                });
+                if (ciclo !== generacion || !activa) return;
+                if (actual.signal.aborted) throw new Error('Tiempo de espera agotado');
+                if (respuesta.status === 401 || respuesta.status === 403) {
+                    bloqueada = true;
+                    estadoDenegado = respuesta.status;
+                    opciones.alDenegar(respuesta.status);
+                    return;
+                }
+                if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
+                var datos = await respuesta.json();
+                if (ciclo !== generacion || !activa) return;
+                if (actual.signal.aborted) throw new Error('Tiempo de espera agotado');
+                opciones.alRecibir(datos);
+                intentos = 0;
+                programar(1000);
+            } catch (error) {
+                if (ciclo !== generacion || !activa) return;
+                intentos++;
+                agotada = intentos >= 5;
+                opciones.alFallar(agotada);
+                if (!agotada) programar(500);
+            } finally {
+                clearTimeout(limite);
+                if (peticion === actual) peticion = null;
+                if (ciclo !== generacion && activa && !bloqueada && !agotada && temporizador === null) {
+                    programar(Math.floor(Math.random() * 501));
+                }
+            }
+        }
+
+        function actualizarVisibilidad() {
+            var ahoraVisible = visible();
+            if (!ahoraVisible && activa) {
+                activa = false;
+                generacion++;
+                clearTimeout(temporizador);
+                temporizador = null;
+                if (peticion) peticion.abort();
+                opciones.alPausar();
+                if (bloqueada) opciones.alDenegar(estadoDenegado);
+                else if (agotada) opciones.alFallar(true);
+                else intentos = 0;
+            } else if (ahoraVisible && !activa) {
+                activa = true;
+                if (!bloqueada && !agotada && !peticion) programar(Math.floor(Math.random() * 501));
+            }
+        }
+
+        document.addEventListener('visibilitychange', actualizarVisibilidad);
+        window.addEventListener('pagehide', function () {
+            suspendida = true;
+            actualizarVisibilidad();
+        });
+        window.addEventListener('pageshow', function () {
+            suspendida = false;
+            actualizarVisibilidad();
+        });
+        try {
+            var vista = window;
+            while (vista.frameElement) {
+                var marco = vista.frameElement;
+                var padre = marco.ownerDocument.defaultView;
+                new MutationObserver(actualizarVisibilidad).observe(marco.ownerDocument.documentElement, {
+                    attributes: true, attributeFilter: ['class', 'style', 'hidden'], childList: true, subtree: true
+                });
+                padre.addEventListener('resize', actualizarVisibilidad);
+                vista = padre;
+            }
+        } catch (error) {
+            if (error.name !== 'SecurityError') throw error;
+        }
+
+        activa = visible();
+        if (activa) programar(1000);
+        else opciones.alPausar();
+
+        return function reintentar() {
+            if (bloqueada || !agotada) return;
+            agotada = false;
+            intentos = 0;
+            if (activa && !peticion) programar(0);
+        };
+    };
+})();

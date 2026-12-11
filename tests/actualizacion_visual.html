@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><title>Pruebas de actualización visual</title></head>
+<body>
+<p id="resultado">Ejecutando pruebas...</p>
+<script>
+(async function () {
+    'use strict';
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    var resultado = document.getElementById('resultado');
+    var espera = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+    var comprobar = function (condicion, mensaje) {
+        if (!condicion) throw new Error(mensaje);
+    };
+    async function crearPantalla(responder) {
+        var iframe = document.createElement('iframe');
+        iframe.srcdoc = '<!DOCTYPE html><script src="../util/Interfaz/actualizacionVisual.js"><\/script>';
+        var cargado = new Promise(function (resolve) { iframe.onload = resolve; });
+        document.body.appendChild(iframe);
+        await cargado;
+        var vista = iframe.contentWindow;
+        Object.defineProperty(vista.document, 'hidden', { configurable: true, value: false });
+        var estado = { llamadas: 0, recibidos: [], pausas: 0, fallos: [], denegados: [] };
+        vista.Math.random = function () { return 0; };
+        vista.fetch = function (url, opciones) {
+            estado.llamadas++;
+            return responder(estado.llamadas, opciones.signal);
+        };
+        estado.reintentar = vista.iniciarActualizacionVisual({
+            url: '/prueba',
+            alRecibir: function (datos) { estado.recibidos.push(datos.valor); },
+            alPausar: function () { estado.pausas++; },
+            alFallar: function (agotada) { estado.fallos.push(agotada); },
+            alDenegar: function (codigo) { estado.denegados.push(codigo); }
+        });
+        return { iframe: iframe, vista: vista, estado: estado };
+    }
+    function respuesta(valor) {
+        return { ok: true, status: 200, json: async function () { return { valor: valor }; } };
+    }
+
+    try {
+        var resolverAntigua;
+        var primeraSenal;
+        var pantalla = await crearPantalla(function (numero, senal) {
+            if (numero === 1) {
+                primeraSenal = senal;
+                return new Promise(function (resolve) { resolverAntigua = resolve; });
+            }
+            return Promise.resolve(respuesta('nuevo'));
+        });
+        await espera(1150);
+        comprobar(pantalla.estado.llamadas === 1, 'Debe iniciar una sola consulta.');
+        pantalla.iframe.style.display = 'none';
+        await espera(50);
+        comprobar(pantalla.estado.pausas === 1 && primeraSenal.aborted, 'Ocultar el iframe debe pausar y cancelar.');
+        pantalla.iframe.style.display = '';
+        await espera(600);
+        comprobar(pantalla.estado.llamadas === 1, 'No debe solapar la consulta anterior.');
+        resolverAntigua(respuesta('antiguo'));
+        await espera(150);
+        comprobar(pantalla.estado.llamadas === 2 && pantalla.estado.recibidos.join() === 'nuevo',
+            'Debe descartar la respuesta antigua y consultar al regresar.');
+        Object.defineProperty(pantalla.vista.document, 'hidden', { configurable: true, value: true });
+        pantalla.vista.document.dispatchEvent(new Event('visibilitychange'));
+        await espera(1200);
+        comprobar(pantalla.estado.llamadas === 2 && pantalla.estado.pausas === 2,
+            'Una pestana oculta no debe consultar.');
+        Object.defineProperty(pantalla.vista.document, 'hidden', { configurable: true, value: false });
+        pantalla.vista.document.dispatchEvent(new Event('visibilitychange'));
+        pantalla.vista.document.dispatchEvent(new Event('visibilitychange'));
+        await espera(150);
+        comprobar(pantalla.estado.llamadas === 3, 'Al volver debe existir un solo ciclo.');
+        pantalla.vista.dispatchEvent(new Event('pagehide'));
+        await espera(1100);
+        comprobar(pantalla.estado.llamadas === 3, 'pagehide debe detener el ciclo.');
+        pantalla.vista.dispatchEvent(new Event('pageshow'));
+        await espera(150);
+        comprobar(pantalla.estado.llamadas === 4, 'pageshow debe reanudar el ciclo.');
+        pantalla.iframe.remove();
+
+        var fallo = await crearPantalla(function () { return Promise.reject(new Error('red')); });
+        await espera(3300);
+        comprobar(fallo.estado.llamadas === 5 && fallo.estado.fallos.join() === 'false,false,false,false,true',
+            'Debe detenerse tras cinco intentos.');
+        await espera(700);
+        comprobar(fallo.estado.llamadas === 5, 'No debe reintentar indefinidamente.');
+        fallo.estado.reintentar();
+        await espera(100);
+        comprobar(fallo.estado.llamadas === 6, 'El reintento manual debe iniciar un nuevo ciclo.');
+        fallo.iframe.remove();
+
+        var agotamiento = await crearPantalla(function (numero, senal) {
+            return new Promise(function (resolve, reject) {
+                senal.addEventListener('abort', function () { reject(new Error('tiempo agotado')); });
+            });
+        });
+        await espera(10700);
+        comprobar(agotamiento.estado.llamadas === 1 && agotamiento.estado.fallos.length === 0,
+            'El limite de espera no debe vencer antes de diez segundos.');
+        await espera(500);
+        comprobar(agotamiento.estado.fallos.length === 1 && agotamiento.estado.fallos[0] === false,
+            'La consulta debe cancelarse a los diez segundos y tratarse como fallo recuperable.');
+        agotamiento.iframe.remove();
+
+        var pantallas = await Promise.all([401, 403].map(function (codigo) {
+            return crearPantalla(function () { return Promise.resolve({ ok: false, status: codigo }); });
+        }));
+        await espera(1800);
+        pantallas.forEach(function (item, indice) {
+            comprobar(item.estado.llamadas === 1 && item.estado.denegados[0] === [401, 403][indice]
+                && item.estado.fallos.length === 0, 'No debe reintentar errores de sesion o autorizacion.');
+            item.iframe.remove();
+        });
+        for (var vista of ['resumen', 'estado']) {
+            var iframeVista = document.createElement('iframe');
+            iframeVista.src = 'actualizacion_visual_vista.php?vista=' + vista;
+            var cargada = new Promise(function (resolve) { iframeVista.onload = resolve; });
+            document.body.appendChild(iframeVista);
+            await cargada;
+            iframeVista.style.display = 'none';
+            await espera(50);
+            var doc = iframeVista.contentDocument;
+            if (vista === 'resumen') {
+                comprobar(doc.querySelector('.n').textContent === 'Calculando...'
+                    && doc.querySelector('.t').textContent === 'Dispositivos activos'
+                    && doc.querySelector('[data-nombre-local]').textContent === 'Local A'
+                    && doc.querySelector('tbody td').textContent === 'Local A',
+                    'El resumen debe preservar etiquetas y nombres al ocultarse.');
+            } else {
+                comprobar(doc.querySelector('dd[data-col="5"]').textContent === 'Calculando...'
+                    && doc.querySelector('h2').textContent === 'Dispositivo de Local A'
+                    && doc.querySelector('dt').textContent === 'Estado',
+                    'La vista de dispositivos debe preservar etiquetas y nombres al ocultarse.');
+            }
+            await espera(1100);
+            comprobar(iframeVista.contentWindow.llamadas === 0, 'La vista oculta no debe consultar.');
+            iframeVista.style.display = '';
+            await espera(650);
+            comprobar(iframeVista.contentWindow.llamadas === 1
+                && doc.body.textContent.includes(vista === 'resumen' ? '2' : 'Inactivo'),
+                'La vista debe mostrar los nuevos datos al regresar.');
+            iframeVista.remove();
+        }
+        resultado.textContent = 'OK';
+        document.title = 'OK';
+    } catch (error) {
+        resultado.textContent = 'ERROR: ' + error.message;
+        document.title = 'ERROR';
+    }
+})();
+</script>
+</body>
+</html>

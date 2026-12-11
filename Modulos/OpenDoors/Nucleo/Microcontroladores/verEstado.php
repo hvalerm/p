@@ -102,6 +102,8 @@ if ($soloDatos) {
         .vacio { text-align: center; color: #6b7a86; padding: 20px 0; }
         .estado-activo { color: #1e8e3e; font-weight: 700; }
         .estado-inactivo { color: #c0392b; font-weight: 700; }
+        .tarjeta[data-calculando] { border-left-color: #8a98a3; }
+        [data-calculando] { color: #6b7a86 !important; }
         [hidden] { display: none !important; }
         @media (max-width: 480px) { body { padding: 12px; } .panel { padding: 18px; } }
     </style>
@@ -111,6 +113,7 @@ if ($soloDatos) {
         <h1>Dispositivos de apertura</h1>
 
             <p class="vacio" id="avisoEstado" role="status"<?= $error ? '' : ' hidden' ?>><?= $h($error) ?></p>
+            <button type="button" id="reintentarEstado" hidden>Reintentar</button>
             <p class="vacio" id="sinDispositivos"<?= $unidades || $error ? ' hidden' : '' ?>>Tu empresa no tiene dispositivos de apertura registrados.</p>
             <div class="filtros" id="filtrosEstado"<?= $unidades ? '' : ' hidden' ?>>
                 <div><label for="f-id">ID</label><input type="search" id="f-id" data-col="0" autocomplete="off"></div>
@@ -126,6 +129,7 @@ if ($soloDatos) {
             <p class="vacio" id="sinResultados" hidden>Ninguna unidad de control coincide con los filtros.</p>
     </section>
 
+    <script src="<?= $h(URL_BASE . '/util/Interfaz/actualizacionVisual.js') ?>"></script>
     <script>
         (function () {
             var tarjetas = document.getElementById('tarjetasEstado');
@@ -135,10 +139,12 @@ if ($soloDatos) {
             var sinDispositivos = document.getElementById('sinDispositivos');
             var filtros = document.getElementById('filtrosEstado');
             var aviso = document.getElementById('avisoEstado');
+            var boton = document.getElementById('reintentarEstado');
             var url = new URL(window.location.href);
             url.searchParams.set('datos', '1');
             url.hash = '';
-            var consultando = false;
+            var calculando = false;
+            var sinDatos = false;
             var ultimoHtml = tarjetas.innerHTML;
             var formatoConsulta = new Intl.DateTimeFormat('es', {
                 year: 'numeric', month: '2-digit', day: '2-digit',
@@ -167,7 +173,7 @@ if ($soloDatos) {
             function filtrar() {
                 var activos = campos.map(function (c) {
                     return { col: +c.dataset.col, v: norm(c.value), exacto: !!c.dataset.exacto };
-                }).filter(function (f) { return f.v !== ''; });
+                }).filter(function (f) { return f.v !== '' && (!calculando || (f.col !== 5 && f.col !== 6)); });
                 var visibles = 0;
                 var datos = tarjetas.querySelectorAll('.tarjeta');
                 datos.forEach(function (tarjeta) {
@@ -179,44 +185,12 @@ if ($soloDatos) {
                     if (ok) visibles++;
                 });
                 filtros.hidden = contador.hidden = datos.length === 0;
-                sinDispositivos.hidden = datos.length !== 0 || !aviso.hidden;
-                sinResultados.hidden = datos.length === 0 || visibles !== 0;
-                var texto = visibles + ' de ' + datos.length + ' dispositivos de apertura';
+                sinDispositivos.hidden = calculando || datos.length !== 0 || !aviso.hidden;
+                sinResultados.hidden = calculando || datos.length === 0 || visibles !== 0;
+                var texto = calculando ? (sinDatos ? 'No disponible' : 'Calculando...')
+                    : visibles + ' de ' + datos.length + ' dispositivos de apertura';
+                if (calculando) contador.hidden = false;
                 if (contador.textContent !== texto) contador.textContent = texto;
-            }
-
-            async function actualizarEstado() {
-                if (consultando) return;
-                consultando = true;
-                try {
-                    var respuesta = await fetch(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
-                    if (respuesta.status === 401) {
-                        clearInterval(intervalo);
-                        aviso.textContent = 'Tu sesión ha expirado. Vuelve a iniciar sesión para actualizar los dispositivos.';
-                        aviso.hidden = false;
-                        filtrar();
-                        return;
-                    }
-                    if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
-                    var datos = await respuesta.json();
-                    if (typeof datos?.tarjetas !== 'string') throw new Error('Respuesta inesperada');
-                    var html = datos.tarjetas;
-                    var cambio = html !== ultimoHtml || !aviso.hidden;
-                    if (html !== ultimoHtml) {
-                        tarjetas.innerHTML = html;
-                        ultimoHtml = html;
-                        mostrarFechasEnHoraLocal();
-                    }
-                    aviso.hidden = true;
-                    if (cambio) filtrar();
-                } catch (error) {
-                    var mensaje = 'No se pudo actualizar el estado de los dispositivos. Reintentando…';
-                    if (aviso.textContent !== mensaje) aviso.textContent = mensaje;
-                    aviso.hidden = false;
-                    sinDispositivos.hidden = true;
-                } finally {
-                    consultando = false;
-                }
             }
 
             campos.forEach(function (c) {
@@ -224,7 +198,69 @@ if ($soloDatos) {
             });
             mostrarFechasEnHoraLocal();
             filtrar();
-            var intervalo = setInterval(actualizarEstado, 1000);
+            var reintentar = iniciarActualizacionVisual({
+                url: url,
+                alPausar: function () {
+                    calculando = true;
+                    sinDatos = false;
+                    tarjetas.querySelectorAll('.tarjeta').forEach(function (tarjeta) {
+                        tarjeta.dataset.calculando = '';
+                        tarjeta.querySelectorAll('[data-col="5"], [data-col="6"], dl div:nth-child(5) dd, dl div:nth-child(6) dd').forEach(function (elemento) {
+                            elemento.textContent = 'Calculando...';
+                            elemento.dataset.calculando = '';
+                        });
+                    });
+                    ultimoHtml = null;
+                    filtrar();
+                },
+                alRecibir: function (datos) {
+                    if (typeof datos?.tarjetas !== 'string') throw new Error('Respuesta inesperada');
+                    var html = datos.tarjetas;
+                    var cambio = html !== ultimoHtml || !aviso.hidden || calculando;
+                    if (html !== ultimoHtml) {
+                        tarjetas.innerHTML = html;
+                        ultimoHtml = html;
+                        mostrarFechasEnHoraLocal();
+                    }
+                    calculando = false;
+                    aviso.hidden = true;
+                    boton.hidden = true;
+                    if (cambio) filtrar();
+                },
+                alDenegar: function (estado) {
+                    if (calculando) {
+                        sinDatos = true;
+                        tarjetas.querySelectorAll('dd[data-calculando]').forEach(function (elemento) {
+                            elemento.textContent = 'No disponible';
+                        });
+                    }
+                    aviso.textContent = estado === 401
+                        ? 'Tu sesión ha expirado. Vuelve a iniciar sesión para actualizar los dispositivos.'
+                        : 'El módulo OpenDoors ya no está disponible para esta empresa.';
+                    aviso.hidden = false;
+                    boton.hidden = true;
+                    filtrar();
+                },
+                alFallar: function (agotada) {
+                    if (agotada && calculando) {
+                        sinDatos = true;
+                        tarjetas.querySelectorAll('dd[data-calculando]').forEach(function (elemento) {
+                            elemento.textContent = 'No disponible';
+                        });
+                        filtrar();
+                    }
+                    aviso.textContent = agotada ? 'No se pudo actualizar el estado de los dispositivos.'
+                        : 'No se pudo actualizar el estado de los dispositivos. Reintentando…';
+                    aviso.hidden = false;
+                    boton.hidden = !agotada;
+                    sinDispositivos.hidden = true;
+                }
+            });
+            boton.addEventListener('click', function () {
+                boton.hidden = true;
+                aviso.textContent = 'Reintentando…';
+                reintentar();
+            });
         })();
     </script>
 </body>

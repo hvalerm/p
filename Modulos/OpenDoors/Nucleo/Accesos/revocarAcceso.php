@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../../../util/Seguridad/verificar.php';
 require_once __DIR__ . '/../util/db.php';
 require_once __DIR__ . '/../util/vigencia_accesos.php';
+require_once __DIR__ . '/../util/listado_accesos.php';
 require_once __DIR__ . '/../../../../util/Seguridad/modulos.php';
 requerirSesion();
 $empresaOpenDoors = empresaOpenDoors();
@@ -35,6 +36,15 @@ function cargarAcceso(PDO $pdo, int $idAcceso, int $idEmpresa): ?array
 $origen = ($_GET['origen'] ?? $_POST['origen'] ?? '') === 'busqueda' ? 'busqueda' : '';
 $rutaLista = $eliminar ? 'busquedaAccesoRevocar?modo=eliminar' : ($origen ? 'busquedaAccesoRevocar' : 'listarAccesos');
 $urlLista = urlEmpresaOpenDoors($rutaLista . ($embed ? (str_contains($rutaLista, '?') ? '&' : '?') . 'embed=1' : ''), (int) $empresaOpenDoors['id_empresa']);
+try {
+    $filtros = filtrosRetornoAccesos($_GET, $_POST);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    exit($e->getMessage());
+}
+if ($filtros) {
+    $urlLista .= (str_contains($urlLista, '?') ? '&' : '?') . http_build_query($filtros);
+}
 
 try {
     $pdo = getOpenDoorsPDO();
@@ -122,6 +132,7 @@ try {
                 <input type="hidden" name="empresa" value="<?= (int) $empresaOpenDoors['id_empresa'] ?>">
                 <input type="hidden" name="csrf" value="<?= $h($_SESSION['csrf']) ?>">
                 <input type="hidden" name="id" value="<?= (int) $acceso['id_acceso'] ?>">
+                <?php foreach ($filtros as $clave => $valor): ?><input type="hidden" name="<?= $h($clave) ?>" value="<?= $h($valor) ?>"><?php endforeach; ?>
                 <?php if ($embed): ?><input type="hidden" name="embed" value="1"><?php endif; ?>
                 <?php if ($origen): ?><input type="hidden" name="origen" value="busqueda"><?php endif; ?>
                 <?php if ($eliminar): ?>

@@ -151,7 +151,8 @@ try {
         if ($d['activo']) {
             $k['disp_activos']++;
         } elseif ($d['habilitado']) {
-            $alertas[] = 'El dispositivo de «' . $d['nombre_local'] . '» no responde. Revisa que esté encendido y con internet.';
+            $alertas[] = ['nombre' => $d['nombre_local'], 'antes' => 'El dispositivo de «',
+                'despues' => '» no responde. Revisa que esté encendido y con internet.'];
         }
         $porLocal[] = $d;
     }
@@ -164,7 +165,8 @@ try {
     );
     $q->execute([$idEmpresa]);
     foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $n) {
-        $alertas[] = '«' . $n . '» no tiene dispositivo de apertura, sus huéspedes no podrán abrir la puerta.';
+        $alertas[] = ['nombre' => $n, 'antes' => '«',
+            'despues' => '» no tiene dispositivo de apertura, sus huéspedes no podrán abrir la puerta.'];
     }
 } catch (PDOException $e) {
     error_log('Error en resumen: ' . $e->getMessage());
@@ -208,6 +210,10 @@ if (!$soloResumen):
         .chip { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
         .chip.ahora { background: #e8f5ec; color: #1e8e3e; } .chip.luego { background: #e8f1f7; color: #2c6f94; }
         .a { color: #1e8e3e; font-weight: 700; } .i { color: #c0392b; font-weight: 700; }
+        [data-calculando] { color: #6b7a86 !important; }
+        .tarjeta[data-calculando] { border-left-color: #8a98a3; }
+        .alerta[data-calculando], .ok[data-calculando] { background: #f2f5f7; border-color: #cfd8de; }
+        [hidden] { display: none !important; }
     </style>
 </head>
 <body>
@@ -215,6 +221,7 @@ if (!$soloResumen):
         <h1>Resumen</h1>
         <p class="sub">Lo más importante de tu negocio, de un vistazo.</p>
         <p class="alerta" id="avisoDashboard" role="status" hidden></p>
+        <button type="button" id="reintentarDashboard" hidden>Reintentar</button>
         <div id="resumenDashboard">
 <?php endif; ob_start(); ?>
 
@@ -223,7 +230,7 @@ if (!$soloResumen):
         <?php else: ?>
             <div class="caja">
                 <h2>Atención</h2>
-                <?php foreach ($alertas as $a): ?><div class="alerta">⚠️ <?= $h($a) ?></div><?php endforeach; ?>
+                <?php foreach ($alertas as $a): ?><div class="alerta">⚠️ <?= $h($a['antes']) ?><span data-nombre-local><?= $h($a['nombre']) ?></span><?= $h($a['despues']) ?></div><?php endforeach; ?>
                 <?php if ($k['puertas_pendientes']): ?>
                     <div class="alerta">🚪 Hay <?= $k['puertas_pendientes'] ?> orden(es) de apertura esperando a ser ejecutada(s) por el dispositivo.</div>
                 <?php endif; ?>
@@ -306,6 +313,7 @@ if (!$soloResumen):
         ?>
         </div>
     </section>
+    <script src="<?= $h(URL_BASE . '/util/Interfaz/actualizacionVisual.js') ?>"></script>
     <script>
         (function () {
             var contenedor = document.getElementById('resumenDashboard');
@@ -313,40 +321,66 @@ if (!$soloResumen):
             var url = new URL(window.location.href);
             url.searchParams.set('datos', 'resumen');
             url.hash = '';
-            var consultando = false;
+            var boton = document.getElementById('reintentarDashboard');
             var ultimoHtml = null;
-            var intervalo = setInterval(async function () {
-                if (consultando) return;
-                consultando = true;
-                try {
-                    var respuesta = await fetch(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
-                    if (respuesta.status === 401) {
-                        clearInterval(intervalo);
-                        aviso.textContent = 'Tu sesión ha expirado. Vuelve a iniciar sesión para actualizar el resumen.';
-                        aviso.hidden = false;
-                        return;
-                    }
-                    if (respuesta.status === 403) {
-                        clearInterval(intervalo);
-                        aviso.textContent = 'El módulo OpenDoors ya no está disponible para esta empresa.';
-                        aviso.hidden = false;
-                        return;
-                    }
-                    if (!respuesta.ok) throw new Error('HTTP ' + respuesta.status);
-                    var datos = await respuesta.json();
+            function marcarNoDisponible() {
+                contenedor.querySelectorAll('[data-calculando]:not(.tarjeta)').forEach(function (elemento) {
+                    var nombre = elemento.querySelector('[data-nombre-local]');
+                    if (nombre) elemento.replaceChildren(document.createTextNode('No disponible. '), nombre);
+                    else elemento.textContent = 'No disponible';
+                });
+            }
+            var reintentar = iniciarActualizacionVisual({
+                url: url,
+                alPausar: function () {
+                    contenedor.querySelectorAll('.tarjeta').forEach(function (elemento) {
+                        elemento.dataset.calculando = '';
+                    });
+                    contenedor.querySelectorAll('.n, .caja > .alerta, .caja > .ok, .vacio, tbody td:not(:first-child)').forEach(function (elemento) {
+                        var nombre = elemento.querySelector('[data-nombre-local]');
+                        if (nombre) {
+                            elemento.replaceChildren(document.createTextNode('Calculando... '), nombre);
+                        } else {
+                            elemento.textContent = 'Calculando...';
+                        }
+                        elemento.dataset.calculando = '';
+                    });
+                    contenedor.querySelectorAll('.caja h2').forEach(function (titulo) {
+                        if (titulo.textContent.indexOf('Accesos que no se usaron') === 0) {
+                            titulo.textContent = 'Accesos que no se usaron';
+                        }
+                    });
+                    ultimoHtml = null;
+                },
+                alRecibir: function (datos) {
                     if (typeof datos?.resumen !== 'string') throw new Error('Respuesta inesperada');
                     if (ultimoHtml !== datos.resumen) {
                         contenedor.innerHTML = datos.resumen;
                         ultimoHtml = datos.resumen;
                     }
                     aviso.hidden = true;
-                } catch (error) {
-                    aviso.textContent = 'No se pudo actualizar el resumen. Reintentando…';
+                    boton.hidden = true;
+                },
+                alDenegar: function (estado) {
+                    marcarNoDisponible();
+                    aviso.textContent = estado === 401
+                        ? 'Tu sesión ha expirado. Vuelve a iniciar sesión para actualizar el resumen.'
+                        : 'El módulo OpenDoors ya no está disponible para esta empresa.';
                     aviso.hidden = false;
-                } finally {
-                    consultando = false;
+                    boton.hidden = true;
+                },
+                alFallar: function (agotada) {
+                    if (agotada) marcarNoDisponible();
+                    aviso.textContent = agotada ? 'No se pudo actualizar el resumen.' : 'No se pudo actualizar el resumen. Reintentando…';
+                    aviso.hidden = false;
+                    boton.hidden = !agotada;
                 }
-            }, 1000);
+            });
+            boton.addEventListener('click', function () {
+                boton.hidden = true;
+                aviso.textContent = 'Reintentando…';
+                reintentar();
+            });
         })();
     </script>
 </body>

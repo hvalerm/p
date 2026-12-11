@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../../../util/Seguridad/verificar.php';
 require_once __DIR__ . '/../util/db.php';
 require_once __DIR__ . '/../util/vigencia_accesos.php';
+require_once __DIR__ . '/../util/listado_accesos.php';
 require_once __DIR__ . '/../../../../util/Seguridad/modulos.php';
 requerirSesion();
 $empresaOpenDoors = empresaOpenDoors();
@@ -11,21 +12,19 @@ $embed = isset($_GET['embed']);
 $accesos = [];
 $locales = [];
 $error = '';
+$resultado = ['total' => 0, 'pagina' => 1, 'paginas' => 1];
+try {
+    $filtros = parametrosListadoAccesos($_GET);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    exit($e->getMessage());
+}
 
 // Solo accesos de la empresa de la cuenta con sesión iniciada
 try {
-    $stmt = getOpenDoorsPDO()->prepare(
-        'SELECT a.idAcceso AS id_acceso, a.idLocal AS id_local, a.activoDesde AS activo_desde, a.activoHasta AS activo_hasta,
-                l.nombreLocal AS nombre_local, l.direccionLocal AS direccion_local, ? AS nombre_empresa,
-                a.ejecutado, a.habilitado, l.zonaHoraria,
-                (? BETWEEN a.activoDesde AND a.activoHasta AND a.habilitado = 1 AND a.ejecutado = 0) AS en_rango
-         FROM v_od_accesos a
-         INNER JOIN v_od_locales l ON l.idLocal = a.idLocal AND l.idEmpresa = a.idEmpresa
-         WHERE a.idEmpresa = ? AND a.visible = 1
-         ORDER BY a.idAcceso DESC'
-    );
-    $stmt->execute([$empresaOpenDoors['nombre_empresa'], ahoraVigenciaAccesos(), (int) $empresaOpenDoors['id_empresa']]);
-    $accesos = $stmt->fetchAll();
+    $resultado = consultarListadoAccesos(getOpenDoorsPDO(), (int) $empresaOpenDoors['id_empresa'],
+        $empresaOpenDoors['nombre_empresa'], $filtros, true);
+    $accesos = $resultado['accesos'];
     $stmt = getOpenDoorsPDO()->prepare(
         'SELECT l.idLocal, l.nombreLocal, l.direccionLocal
          FROM v_od_locales l
@@ -36,13 +35,20 @@ try {
     );
     $stmt->execute([(int) $empresaOpenDoors['id_empresa']]);
     $locales = $stmt->fetchAll();
-} catch (PDOException $e) {
+} catch (PDOException | LogicException $e) {
     error_log('Error en listarAccesos: ' . $e->getMessage());
+    http_response_code(503);
     $accesos = [];
     $error = 'No se pudieron cargar los accesos.';
 }
 
 $si = fn($v) => $v ? 'Sí' : 'No';
+$retorno = array_filter($filtros, static fn(string $valor): bool => $valor !== '');
+$hayFiltros = array_filter($retorno, static fn(string $valor, string $clave): bool => $clave !== 'pagina', ARRAY_FILTER_USE_BOTH);
+$retorno['pagina'] = (string) $resultado['pagina'];
+$parametrosLista = $retorno;
+if ($embed) $parametrosLista['embed'] = '1';
+if (isset($_GET['empresa'])) $parametrosLista['empresa'] = (string) $empresaOpenDoors['id_empresa'];
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -83,6 +89,8 @@ $si = fn($v) => $v ? 'Sí' : 'No';
         .vacio { text-align: center; color: #6b7a86; padding: 20px 0; }
         .si { color: #1e8e3e; font-weight: 700; }
         .no { color: #c0392b; font-weight: 700; }
+        .paginacion { display: flex; gap: 12px; align-items: center; margin-top: 16px; }
+        .paginacion a, .buscar { padding: 8px 14px; background: #3a8fb7; color: #fff; border: 0; border-radius: 6px; text-decoration: none; cursor: pointer; }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -92,17 +100,19 @@ $si = fn($v) => $v ? 'Sí' : 'No';
 
         <?php if ($error): ?>
             <p class="vacio"><?= $h($error) ?></p>
-        <?php elseif (!$accesos): ?>
-            <p class="vacio">Tu empresa no tiene accesos registrados.</p>
         <?php else: ?>
+            <form method="get" id="formFiltros">
+            <?php if ($embed): ?><input type="hidden" name="embed" value="1"><?php endif; ?>
+            <?php if (isset($_GET['empresa'])): ?><input type="hidden" name="empresa" value="<?= (int) $empresaOpenDoors['id_empresa'] ?>"><?php endif; ?>
+            <input type="hidden" name="f_local_id" id="f-local-id" value="<?= $h($filtros['f_local_id']) ?>">
             <div class="filtros">
-                <div><label for="f-id">ID acceso</label><input type="search" id="f-id" data-col="0" autocomplete="off"></div>
-                <div><label for="f-desde">Activo desde (a partir de)</label><input type="date" id="f-desde"></div>
-                <div><label for="f-hasta">Activo hasta (hasta)</label><input type="date" id="f-hasta"></div>
+                <div><label for="f-id">ID acceso</label><input type="search" id="f-id" name="f_id" value="<?= $h($filtros['f_id']) ?>" autocomplete="off"></div>
+                <div><label for="f-desde">Activo desde (a partir de)</label><input type="date" id="f-desde" name="f_desde" value="<?= $h($filtros['f_desde']) ?>"></div>
+                <div><label for="f-hasta">Activo hasta (hasta)</label><input type="date" id="f-hasta" name="f_hasta" value="<?= $h($filtros['f_hasta']) ?>"></div>
                 <div>
                     <label for="f-local">Local</label>
                     <div class="combo-local" id="combo-local">
-                        <input type="text" id="f-local" data-col="3" placeholder="Todos" autocomplete="off"
+                        <input type="text" id="f-local" name="f_local" value="<?= $h($filtros['f_local']) ?>" placeholder="Todos" autocomplete="off"
                             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="opciones-local">
                         <button type="button" class="combo-flecha" id="abrir-locales" aria-label="Mostrar u ocultar locales" tabindex="-1"><span aria-hidden="true"></span></button>
                         <div class="combo-menu" id="menu-locales" hidden>
@@ -116,15 +126,18 @@ $si = fn($v) => $v ? 'Sí' : 'No';
                         </div>
                     </div>
                 </div>
-                <div><label for="f-empresa">Empresa</label><input type="search" id="f-empresa" data-col="4" autocomplete="off"></div>
+                <div><label for="f-empresa">Empresa</label><input type="search" id="f-empresa" name="f_empresa" value="<?= $h($filtros['f_empresa']) ?>" autocomplete="off"></div>
                 <div><label for="f-ejecutado">Ejecutado</label>
-                    <select id="f-ejecutado" data-col="5" data-exacto="1"><option value="">Todos</option><option>Sí</option><option>No</option></select></div>
+                    <select id="f-ejecutado" name="f_ejecutado"><option value="">Todos</option><?php foreach (['Sí', 'No'] as $opcion): ?><option<?= $filtros['f_ejecutado'] === $opcion ? ' selected' : '' ?>><?= $opcion ?></option><?php endforeach; ?></select></div>
                 <div><label for="f-habilitado">Habilitado</label>
-                    <select id="f-habilitado" data-col="6" data-exacto="1"><option value="">Todos</option><option>Sí</option><option>No</option></select></div>
+                    <select id="f-habilitado" name="f_habilitado"><option value="">Todos</option><?php foreach (['Sí', 'No'] as $opcion): ?><option<?= $filtros['f_habilitado'] === $opcion ? ' selected' : '' ?>><?= $opcion ?></option><?php endforeach; ?></select></div>
                 <div><label for="f-enrango">¿Se puede usar?</label>
-                    <select id="f-enrango" data-col="7" data-exacto="1"><option value="">Todos</option><option>Sí</option><option>No</option></select></div>
+                    <select id="f-enrango" name="f_enrango"><option value="">Todos</option><?php foreach (['Sí', 'No'] as $opcion): ?><option<?= $filtros['f_enrango'] === $opcion ? ' selected' : '' ?>><?= $opcion ?></option><?php endforeach; ?></select></div>
             </div>
-            <p class="contador" id="contador" aria-live="polite"></p>
+            <button type="submit" class="buscar">Buscar</button>
+            </form>
+            <p class="contador" id="contador" aria-live="polite"><?= $resultado['total'] ?> acceso(s) encontrado(s)</p>
+            <?php if (!$accesos): ?><p class="vacio" id="sinResultados"><?= $hayFiltros ? 'Ningún acceso coincide con los filtros.' : 'Tu empresa no tiene accesos registrados.' ?></p><?php else: ?>
             <p class="instruccion">Seleccione un acceso para editarlo</p>
             <div class="tabla">
                 <table>
@@ -133,8 +146,9 @@ $si = fn($v) => $v ? 'Sí' : 'No';
                     </thead>
                     <tbody id="cuerpo">
                         <?php foreach ($accesos as $a): $zona = $a['zonaHoraria']; ?>
-                            <tr class="fila" data-href="<?= $h(urlEmpresaOpenDoors('vetanaDelAcceso?id=' . (int) $a['id_acceso'] . ($embed ? '&embed=1' : ''), (int) $empresaOpenDoors['id_empresa'])) ?>" data-local-id="<?= (int) $a['id_local'] ?>" data-desde="<?= $h(mostrarFechaAcceso($a['activo_desde'], $zona, 'Y-m-d')) ?>" data-hasta="<?= $h(mostrarFechaAcceso($a['activo_hasta'], $zona, 'Y-m-d')) ?>">
-                                <td><a class="enlace-id" href="<?= $h(urlEmpresaOpenDoors('vetanaDelAcceso?id=' . (int) $a['id_acceso'] . ($embed ? '&embed=1' : ''), (int) $empresaOpenDoors['id_empresa'])) ?>"><?= (int) $a['id_acceso'] ?></a></td>
+                            <?php $urlDetalle = urlListadoAccesos(urlEmpresaOpenDoors('vetanaDelAcceso?id=' . (int) $a['id_acceso'] . ($embed ? '&embed=1' : ''), (int) $empresaOpenDoors['id_empresa']), $retorno); ?>
+                            <tr class="fila" data-href="<?= $h($urlDetalle) ?>" data-local-id="<?= (int) $a['id_local'] ?>" data-desde="<?= $h(mostrarFechaAcceso($a['activo_desde'], $zona, 'Y-m-d')) ?>" data-hasta="<?= $h(mostrarFechaAcceso($a['activo_hasta'], $zona, 'Y-m-d')) ?>">
+                                <td><a class="enlace-id" href="<?= $h($urlDetalle) ?>"><?= (int) $a['id_acceso'] ?></a></td>
                                 <td><?= $h(mostrarFechaAcceso($a['activo_desde'], $zona, 'd/m/Y H:i | \U\T\C P')) ?></td>
                                 <td><?= $h(mostrarFechaAcceso($a['activo_hasta'], $zona, 'd/m/Y H:i | \U\T\C P')) ?></td>
                                 <td data-busqueda="<?= $h($a['nombre_local'] . ' - ' . $a['direccion_local']) ?>"><?= $h($a['nombre_local']) ?></td>
@@ -147,42 +161,31 @@ $si = fn($v) => $v ? 'Sí' : 'No';
                     </tbody>
                 </table>
             </div>
-            <p class="vacio" id="sinResultados" hidden>Ningún acceso coincide con los filtros.</p>
+            <?php endif; ?>
+            <?php if ($resultado['paginas'] > 1): ?>
+            <nav class="paginacion" aria-label="Páginas de accesos">
+                <?php if ($resultado['pagina'] > 1): ?><a href="<?= $h(urlListadoAccesos('listarAccesos', array_merge($parametrosLista, ['pagina' => $resultado['pagina'] - 1]))) ?>">Anterior</a><?php endif; ?>
+                <span>Página <?= $resultado['pagina'] ?> de <?= $resultado['paginas'] ?></span>
+                <?php if ($resultado['pagina'] < $resultado['paginas']): ?><a href="<?= $h(urlListadoAccesos('listarAccesos', array_merge($parametrosLista, ['pagina' => $resultado['pagina'] + 1]))) ?>">Siguiente</a><?php endif; ?>
+            </nav>
+            <?php endif; ?>
         <?php endif; ?>
     </section>
 
-    <?php if ($accesos): ?>
+    <?php if (!$error): ?>
     <script>
         (function () {
             var filas = Array.prototype.slice.call(document.querySelectorAll('#cuerpo tr'));
-            var campos = Array.prototype.slice.call(document.querySelectorAll('.filtros [data-col]'));
-            var contador = document.getElementById('contador');
-            var sinResultados = document.getElementById('sinResultados');
             var comboLocal = document.getElementById('combo-local');
             var fLocal = document.getElementById('f-local');
+            var fLocalId = document.getElementById('f-local-id');
             var menuLocal = document.getElementById('menu-locales');
             var sinLocales = document.getElementById('sin-locales');
             var opcionesLocal = Array.prototype.slice.call(document.querySelectorAll('#opciones-local [role="option"]'));
             var localSeleccionado = null;
             var indiceActivo = -1;
 
-            var fDesde = document.getElementById('f-desde');
-            var fHasta = document.getElementById('f-hasta');
-            var filtros = {
-                f_id: document.getElementById('f-id'),
-                f_desde: fDesde,
-                f_hasta: fHasta,
-                f_local: fLocal,
-                f_empresa: document.getElementById('f-empresa'),
-                f_ejecutado: document.getElementById('f-ejecutado'),
-                f_habilitado: document.getElementById('f-habilitado'),
-                f_enrango: document.getElementById('f-enrango')
-            };
-            var parametros = new URLSearchParams(window.location.search);
-            Object.keys(filtros).forEach(function (clave) {
-                filtros[clave].value = parametros.get(clave) || '';
-            });
-            var idLocalGuardado = parametros.get('f_local_id');
+            var idLocalGuardado = fLocalId.value;
             var opcionGuardada = opcionesLocal.find(function (opcion) {
                 return idLocalGuardado && opcion.dataset.localId === idLocalGuardado;
             });
@@ -204,53 +207,6 @@ $si = fn($v) => $v ? 'Sí' : 'No';
             // Minúsculas y sin acentos para que "si" y "Sí" coincidan
             function norm(s) {
                 return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-            }
-
-            var datos = filas.map(function (tr) {
-                return {
-                    tr: tr,
-                    localId: tr.dataset.localId,
-                    desde: tr.dataset.desde,
-                    hasta: tr.dataset.hasta,
-                    celdas: Array.prototype.map.call(tr.cells, function (td) { return norm(td.dataset.busqueda || td.textContent); })
-                };
-            });
-
-            function filtrar() {
-                filas.forEach(function (tr) {
-                    var enlace = tr.querySelector('a.enlace-id');
-                    var url = new URL(enlace.href);
-                    Object.keys(filtros).forEach(function (clave) {
-                        if (filtros[clave].value) url.searchParams.set(clave, filtros[clave].value);
-                        else url.searchParams.delete(clave);
-                    });
-                    if (localSeleccionado !== null) url.searchParams.set('f_local_id', localSeleccionado);
-                    else url.searchParams.delete('f_local_id');
-                    enlace.href = url.href;
-                    tr.dataset.href = url.href;
-                });
-                var activos = campos.map(function (c) {
-                    return { col: +c.dataset.col, v: norm(c.value), exacto: !!c.dataset.exacto };
-                }).filter(function (f) { return f.v !== ''; });
-                var textoLocal = norm(fLocal.value);
-                var localesElegidos = opcionesLocal.filter(function (opcion) {
-                    return opcion.dataset.localId && (localSeleccionado !== null
-                        ? opcion.dataset.localId === localSeleccionado
-                        : textoLocal !== '' && norm(opcion.textContent) === textoLocal);
-                }).map(function (opcion) { return opcion.dataset.localId; });
-                var visibles = 0;
-                datos.forEach(function (x) {
-                    // El formato yyyy-mm-dd permite comparar como texto
-                    var ok = activos.every(function (f) {
-                        if (f.col === 3 && localesElegidos.length) return localesElegidos.indexOf(x.localId) !== -1;
-                        return f.exacto ? x.celdas[f.col] === f.v : x.celdas[f.col].indexOf(f.v) !== -1;
-                    }) && (!fDesde.value || x.desde >= fDesde.value)
-                       && (!fHasta.value || x.hasta <= fHasta.value);
-                    x.tr.hidden = !ok;
-                    if (ok) visibles++;
-                });
-                sinResultados.hidden = visibles !== 0;
-                contador.textContent = visibles + ' de ' + datos.length + ' accesos';
             }
 
             function opcionesVisibles() {
@@ -293,21 +249,21 @@ $si = fn($v) => $v ? 'Sí' : 'No';
             function elegirLocal(opcion) {
                 localSeleccionado = opcion.dataset.localId || null;
                 fLocal.value = localSeleccionado === null ? '' : opcion.textContent;
+                fLocalId.value = localSeleccionado || '';
                 opcionesLocal.forEach(function (item) {
                     item.setAttribute('aria-selected', item === opcion ? 'true' : 'false');
                 });
                 cerrarLocales();
-                filtrar();
                 fLocal.focus();
             }
 
             fLocal.addEventListener('input', function () {
                 localSeleccionado = null;
+                fLocalId.value = '';
                 opcionesLocal.forEach(function (opcion) {
                     opcion.setAttribute('aria-selected', !opcion.dataset.localId && !fLocal.value ? 'true' : 'false');
                 });
                 abrirLocales(false);
-                filtrar();
             });
             fLocal.addEventListener('click', function () {
                 if (menuLocal.hidden) abrirLocales(localSeleccionado !== null);
@@ -347,13 +303,6 @@ $si = fn($v) => $v ? 'Sí' : 'No';
                 if (!comboLocal.contains(e.target)) cerrarLocales();
             });
 
-            campos.forEach(function (c) {
-                if (c === fLocal) return;
-                c.addEventListener(c.tagName === 'SELECT' ? 'change' : 'input', filtrar);
-            });
-            fDesde.addEventListener('input', filtrar);
-            fHasta.addEventListener('input', filtrar);
-            filtrar();
         })();
     </script>
     <?php endif; ?>

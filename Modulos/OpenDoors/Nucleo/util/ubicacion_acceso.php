@@ -28,7 +28,7 @@ function validarUbicacionAcceso(mixed $latitudLocal, mixed $longitudLocal, mixed
     $dLon = deg2rad((float) $longitud - (float) $longitudLocal);
     $a = sin($dLat / 2) ** 2 + cos($lat1) * cos($lat2) * sin($dLon / 2) ** 2;
     $distancia = 2 * 6371000 * asin(sqrt(min(1.0, max(0.0, $a))));
-    if ($distancia > 20 + (float) $precision) {
+    if ($distancia > 50 + (float) $precision) {
         return 'Estás fuera del área permitida. Acércate al lugar e inténtalo nuevamente.';
     }
     return null;

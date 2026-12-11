@@ -1,0 +1,155 @@
+MEJORAS DE RENDIMIENTO: TRABAJO EN EL NAVEGADOR
+==============================================
+
+Estado: las propuestas de este archivo estan pendientes de implementacion
+y medicion. La carga real depende del numero de usuarios, dispositivos y
+registros, de la base de datos y del despliegue. Ninguna cifra de ahorro
+esta garantizada. Las decisiones previas estan en
+FormasDeOptimizacionDeRendimiento.txt.
+
+1. SEPARAR DATOS RAPIDOS Y LENTOS DEL DASHBOARD
+
+Prioridad: alta, requiere decidir la frescura de cada dato.
+Evidencia: Dashboard\resumen.php solicita datos=resumen en su ciclo visual.
+Esa rama ejecuta siete consultas de negocio: locales, resumen de accesos,
+proximos, cantidad y listado de vencidos, dispositivos y locales sin
+dispositivo; ademas se validan sesion, empresa y modulo. PHP vuelve a
+generar el HTML del resumen completo. Existe una rama datos=dispositivos,
+pero el ciclo actual usa datos=resumen. Comparar HTML en el navegador
+evita algunas actualizaciones del DOM, no evita consultas ni renderizado
+del servidor.
+
+Propuesta: estudiar un ciclo rapido para los datos que realmente necesitan
+actualizacion frecuente y otro mas espaciado para los restantes, o
+actualizar estos al recibir una notificacion fiable de cambio. El navegador
+conserva y combina las partes ya recibidas; al abrir o recuperar la pagina
+debe obtener una version actual. Determinar expresamente la frescura de
+contadores, alertas, accesos, aperturas pendientes y cambios hechos desde
+otra cuenta o dispositivo. No tratar como estatico un dato modificable.
+Conservar los avisos ante errores y actualizar cada seccion de forma
+coherente; una seccion fallida no debe parecer actualizada.
+
+Beneficio esperado: menos consultas y menos HTML generado por segundo.
+Solo enviar JSON en vez de HTML, o comparar respuestas, no reduce por si
+solo el numero de consultas. La rama de dispositivos actual no actualiza
+por si sola todos los contadores ni alertas del resumen.
+Riesgos: datos temporalmente desactualizados y cambios en la experiencia;
+acordar intervalos y limites antes de implementar, sin asumir aprobacion.
+Validar: medir consultas por segundo, CPU, bytes y frescura de cada
+seccion con cambios locales, desde otra sesion, vencimientos y errores.
+
+2. RENDERIZAR DATOS Y FECHAS VISUALES EN EL NAVEGADOR
+
+Prioridad: media, despues de medir el costo del renderizado.
+Evidencia: resumen.php vuelve a generar tablas y convierte fechas con
+mostrarFechaAcceso(); verEstado.php genera todas las tarjetas en PHP
+para cada actualizacion y el navegador ya convierte sus fechas UTC con
+Intl.DateTimeFormat. Las pantallas reciben HTML dentro de JSON.
+
+Propuesta: evaluar respuestas con campos estructurados minimos y que el
+navegador actualice solo los elementos que cambiaron y formatee fechas
+para la zona correspondiente. Las fechas de accesos deben mostrarse en la
+zona del lugar, no en la zona del navegador; verEstado conserva su
+presentacion en la zona del navegador. Mantener una carga inicial util
+sin JavaScript si se conserva el comportamiento actual.
+
+Beneficio esperado: trasladar parte de la generacion de HTML y del formato
+de fechas al dispositivo del usuario; reducir bytes solo si se verifica
+que la respuesta es realmente menor. Por si solo no elimina consultas SQL
+ni peticiones y puede aumentar trabajo o memoria en el navegador.
+Riesgos: compatibilidad de Intl y de zonas horarias, cambios de horario,
+reloj incorrecto y diferencias de formato. Insertar texto con textContent
+o equivalente seguro, no interpretar datos como HTML. Mantener filtros y
+estados de error.
+Validar: comparar CPU PHP, tamano de respuestas, tiempos en navegador y
+salida para zonas, fechas nulas y cambios de horario.
+
+3. CALCULOS VISUALES TEMPORALES LOCALES
+
+Prioridad: media-baja; evaluar solo si permite espaciar consultas con un
+limite de frescura aprobado. puertaAccionada.php ya calcula la cuenta
+regresiva en el navegador mientras consulta el estado real al servidor.
+estado_dispositivo.php considera activo un dispositivo con ultima consulta
+entre 0 y 15 segundos; listarAccesos.php calcula en_rango en SQL al cargar.
+
+Propuesta: estudiar que el navegador actualice indicadores informativos
+de tiempo usando marcas UTC y una referencia de tiempo del servidor.
+Marcar los datos como desactualizados cuando no llegue una actualizacion
+valida. La situacion puede cambiar remotamente por habilitacion, uso,
+licencia, nueva consulta del dispositivo o reloj; el calculo local no
+detecta todos esos cambios.
+
+Beneficio esperado: evitar pedir al servidor una nueva presentacion solo
+para avanzar un reloj. Hay ahorro de servidor unicamente si se reducen
+peticiones o calculos y se mide; un temporizador adicional no lo garantiza.
+Limites: la disponibilidad mostrada es orientativa. El servidor sigue
+validando dispositivo, vigencia, licencia, ubicacion, permisos y estado
+al emitir la orden; nunca autorizar desde el navegador.
+Validar: desfase y cambios de reloj, suspension de pestana, fronteras de
+15 segundos y de vigencia, cambios remotos y perdida de conexion.
+
+4. LOCALIZACION: AGRUPAR CONSULTAS VISUALES REDUNDANTES
+
+Prioridad: media-baja; requiere medir frecuencia real.
+Evidencia: Nucleo\util\monitor_apertura.php consulta disponibilidad cada
+1,5 segundos mientras la ventana tiene foco y tambien llama consultar()
+en cada resultado o error de watchPosition. Ya evita peticiones
+superpuestas y pausa al perder visibilidad o foco. En accesoPuerta.php
+cada consulta puede leer el acceso y el dispositivo y reconciliar una
+apertura cuando corresponde.
+
+Propuesta: medir si el GPS provoca consultas adicionales frecuentes y,
+solo si ocurre, agrupar sus actualizaciones usando la posicion mas
+reciente para una consulta visual, con un limite de retraso aprobado.
+No dejar de informar errores de ubicacion ni permitir que una respuesta
+vieja reemplace una posicion mas reciente.
+Beneficio esperado: menos solicitudes visuales en dispositivos con GPS
+frecuente. La consulta periodica y las peticiones ya protegidas contra
+solapamiento limitan el ahorro potencial.
+Limites: mantener una nueva lectura GPS y la validacion del servidor en
+el envio de la orden; no retrasar ni eliminar reconciliacion, reglas de
+distancia o comprobaciones de licencia.
+Validar: contar solicitudes con GPS frecuente e infrecuente, perdida de
+permiso y movimiento; comprobar latencia visible y ordenes validas.
+
+5. COMPARTIR CONSULTAS ENTRE PESTANAS DE LA MISMA CUENTA
+
+Prioridad: exploratoria y baja; considerar despues de las anteriores.
+Evidencia: cada instancia de resumen.php o verEstado.php inicia su propio
+temporizador. Varias pestanas abiertas para la misma empresa multiplican
+las consultas, incluso si muestran los mismos datos.
+
+Propuesta: estudiar coordinacion entre pestanas visibles mediante
+BroadcastChannel u otro mecanismo compatible, con una sola instancia
+encargada de consultar y relevo si se cierra. Incluir alternativa segura
+cuando el mecanismo no exista o falle. Esta solucion tiene complejidad
+significativa y puede no compensar si hay pocas pestanas duplicadas.
+
+Limites: aislar por usuario, sesion, empresa y tipo de pantalla; no
+compartir tokens, coordenadas ni resultados de apertura. No reutilizar
+datos tras cerrar sesion, cambiar cuenta, perder licencia o cambiar de
+empresa. No sustituir validaciones del servidor ni garantizar seguridad
+solo mediante identificadores elegidos por el navegador; si no se puede
+garantizar el aislamiento, descartar la propuesta. Evitar que una pestana
+oculta detenga las actualizaciones requeridas por otra visible.
+Validar: medir solicitudes con varias pestanas, relevo, concurrencia,
+sesiones diferentes en un mismo origen, cierre de sesion y errores.
+
+REGLAS Y MEDICION
+
+- El navegador no es confiable: autorizacion, aislamiento por empresa,
+  licencias, vigencias, transacciones, ubicacion, estado y ordenes de
+  puertas permanecen verificados en el servidor.
+- No guardar tokens de acceso, coordenadas ni datos privados en caches
+  compartidas o persistentes. No aplicar cache publica a respuestas
+  autenticadas o endpoints con no-store.
+- Medir una linea base en entorno aislado con la misma cantidad de
+  empresas, accesos, dispositivos, pestanas y aperturas antes y despues.
+  Registrar solicitudes por minuto y endpoint, consultas SQL, CPU, RAM,
+  bytes, latencia, errores y antiguedad de los datos visibles.
+- Probar simultaneamente navegacion, cambios desde otra sesion,
+  revocacion, sesiones y licencias vencidas, dispositivo desconectado,
+  cancelacion, confirmacion, vencimiento y recuperacion de aperturas.
+- No se ha ejecutado una prueba de carga. Medir la pausa visual ya
+  implementada y decidir que cambios de frescura y de interfaz se aceptan.
+  No modificar una base activa.

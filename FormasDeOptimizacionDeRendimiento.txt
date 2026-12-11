@@ -6,9 +6,8 @@ de RAM, conservando las funciones del sistema. La capacidad depende de los
 usuarios, dispositivos y aperturas simultaneas, y de si MariaDB comparte
 el servidor. No se garantiza esa capacidad sin pruebas de carga.
 
-Este archivo registra propuestas, no cambios ya aplicados. Las siguientes
-optimizaciones no estan implementadas; algunas decisiones de diseno ya
-fueron acordadas. No implementar hasta que el usuario lo indique.
+Este archivo registra propuestas y sus estados. No implementar las
+optimizaciones pendientes hasta que el usuario lo indique.
 
 MANTENIMIENTO DEL DOCUMENTO
 
@@ -21,6 +20,27 @@ Si se descarta o reemplaza una propuesta, registrar el motivo. Actualizar
 tambien funcionamientoDelSistema.txt si cambia el funcionamiento descrito.
 Actualizar tambien las decisiones y restricciones acordadas durante el
 analisis, distinguiendo acuerdos de soluciones aun propuestas.
+
+ANALISIS COMPLEMENTARIO DEL NAVEGADOR
+
+mejorasDeRendimiento.txt documenta oportunidades adicionales verificadas
+en el codigo, sus limites y mediciones propuestas: separar actualizaciones
+del dashboard, renderizar datos y fechas en el navegador, calculos visuales
+de tiempo, agrupar consultas por GPS y estudiar
+coordinacion entre pestanas. Esas propuestas siguen pendientes de
+medicion y evaluacion; la pausa visual implementada se registra abajo.
+
+PAGINACION DE LISTADOS DE ACCESOS
+
+Estado: implementada; ahorro bajo carga real pendiente de medicion.
+Listar (y editar), Habilitar/Deshabilitar y Eliminar consultan hasta 25
+filas por pagina con filtros globales mediante el boton Buscar. Los filtros
+de fecha respetan la zona horaria del local y se conservan con la pagina
+al abrir un detalle y regresar. El conteo y filtrado siguen requiriendo
+trabajo en la base; no se ha medido el ahorro en produccion.
+Codigo: Modulos\OpenDoors\Nucleo\util\listado_accesos.php y las vistas de
+Accesos. Validacion: tests\paginacion_accesos.php con SQLite y MariaDB
+local aislado; tests\paginacion_http.php con servidor y SQLite temporales.
 
 1. REDUCIR TRABAJO REPETIDO DURANTE UNA APERTURA
 
@@ -54,75 +74,27 @@ migraciones\seguimiento_aperturas.txt.
 
 3. EVITAR CONSULTAS DE PANTALLAS NO VISIBLES
 
-Estado: diseno en analisis, con decisiones acordadas; no implementado.
-El dashboard y la pantalla de dispositivos consultan cada segundo.
+Estado: implementada; ahorro bajo carga real pendiente de medicion.
+Dashboard\resumen.php y Microcontroladores\verEstado.php usan el ciclo
+compartido de util\Interfaz\actualizacionVisual.js. Se pausaron las
+consultas visuales con pestana o iframe del mismo origen ocultos; el
+seguimiento de aperturas y las APIs de dispositivos no se modificaron.
+Los valores se muestran como "Calculando..." durante la pausa y hasta
+recibir datos nuevos. Se descartan respuestas anteriores a la pausa.
 
-Que haria: pausar esas actualizaciones cuando la pestana este oculta y
-reiniciar las consultas al volver, con una espera aleatoria de 0 a 500 ms.
-Beneficio: menos solicitudes cuando nadie esta viendo los resultados.
-Cambio de comportamiento: la pantalla oculta dejaria de actualizarse.
-No debe detenerse el seguimiento de aperturas ni las consultas de los
-dispositivos que reciben ordenes.
-Referencias: Modulos\OpenDoors\Nucleo\Dashboard\resumen.php y
-Modulos\OpenDoors\Nucleo\Microcontroladores\verEstado.php.
+El ciclo permite una sola peticion pendiente, 10 segundos de espera,
+0 a 500 ms aleatorios al regresar, un segundo despues de cada respuesta
+correcta y cinco intentos totales con esperas de 500 ms ante errores
+recuperables. Al agotarlos muestra error y reintento manual; ante 401 o
+403 se detiene. La cadencia visible incluye la duracion de la peticion.
+La cancelacion desde el navegador no garantiza detener trabajo ya iniciado
+en el servidor. La sesion mantiene sus reglas de inactividad existentes.
 
-Decisiones acordadas durante el analisis:
-- Pausar consultas visuales de pantallas ocultas y mantener una sola
-  solicitud pendiente por pantalla, incluyendo reintentos.
-- Al ocultar la pestana, sustituir valores dinamicos por "Calculando...",
-  conservando estructura, etiquetas, nombres y controles. Mantener ese
-  estado hasta recibir datos del nuevo ciclo.
-- Descartar las respuestas de solicitudes iniciadas antes de ocultar la
-  pestana; al regresar, empezar un ciclo nuevo.
-- Tras un fallo recuperable, esperar 500 ms antes del siguiente intento.
-  La interpretacion de trabajo es 5 intentos totales; si todos fallan,
-  mostrar el error y permitir reintentar manualmente.
-- Se acepta el vencimiento por inactividad de 30 minutos. Conservar las
-  reglas existentes: se comprueba en la siguiente peticion y pueden
-  influir otras pestanas activas y la sesion persistente.
-- Aplicar una espera aleatoria de 0 a 500 ms al regresar para distribuir
-  las primeras consultas. Sustituye la propuesta inicial de consulta
-  estrictamente inmediata.
-
-Solucion propuesta para los temporizadores, pendiente de implementacion:
-- Un unico ciclo por pantalla. Iniciar solo si esta visible y no hay
-  otro ciclo activo; detener de forma segura aunque ya este detenido.
-- Sustituir el intervalo fijo de 1 segundo por una espera de 1 segundo
-  tras terminar correctamente la consulta. Esto cambia la cadencia:
-  una consulta de 200 ms produciria inicios separados unos 1,2 segundos.
-- Mantener inicialmente el limite de 10 segundos por peticion.
-- Integrar actualizacion normal, espera inicial y reintentos en el mismo
-  ciclo, sin intervalos o cadenas de reintentos independientes.
-- Al ocultar, cancelar las esperas y usar AbortController para intentar
-  cancelar la peticion. Invalidar el ciclo con una generacion para
-  ignorar respuestas y callbacks antiguos incluso si no se cancelaron.
-- Manejar la restauracion del historial sin registrar eventos o crear
-  temporizadores adicionales. Probar cambios repetidos de visibilidad.
-- No reintentar cinco veces ante sesion vencida o falta de autorizacion;
-  mostrar el estado correspondiente directamente.
-
-Duplicaciones que se busca prevenir, no fallas actuales demostradas:
-- Crear un temporizador nuevo al regresar sin eliminar el anterior.
-- Dejar funcionando el intervalo normal mientras corre un reintento.
-- Permitir que el final de una peticion vieja programe consultas junto
-  con el ciclo nuevo.
-- Registrar varias veces los mismos manejadores de eventos.
-Las pantallas actuales ya usan una bandera para evitar consultas
-superpuestas. El diseno debe conservar esa proteccion al agregar pausas.
-
-Riesgos restantes y soluciones propuestas:
-- Tras fallar cinco intentos, no dejar "Calculando..." indefinidamente:
-  mostrar error y Reintentar. Cancelar reintentos si se oculta la pagina.
-- Una cancelacion en el navegador no garantiza detener el trabajo del
-  servidor. Descartar la respuesta protege la pantalla, no elimina todo
-  el consumo de esa peticion.
-- Los reintentos fijos pueden aumentar la carga durante saturacion; la
-  espera aleatoria inicial suaviza picos pero no aumenta la capacidad.
-- Distinguir visibilidad de la pestana y del iframe: ocultar un iframe
-  con CSS no necesariamente dispara visibilitychange.
-- Los cambios frecuentes de pestana pueden producir parpadeo de los
-  marcadores. Preservar el espacio y la estructura de la pantalla.
-- Probar que esta optimizacion no afecte APIs ni seguimiento de puertas.
+Validacion: tests\actualizacion_visual.html y su fixture ejercitan en
+navegador la pausa del iframe y de la pestana, peticiones anteriores,
+ausencia de solapamiento, restauracion del historial, limite de 10 segundos, cinco intentos,
+reintento manual, 401/403 y marcadores de ambas vistas. Pruebas con
+respuestas simuladas: no miden CPU, SQL ni capacidad del despliegue.
 
 4. OPTIMIZAR LAS CONSULTAS SQL
 
@@ -233,8 +205,8 @@ ORDEN RECOMENDADO Y VALIDACION
 
 Primero medir CPU, RAM, consultas y tiempos con una carga representativa.
 Luego verificar OPcache, revisar SQL y dimensionar el servidor.
-Despues evaluar las consultas de pantallas ocultas y el trabajo repetido
-del seguimiento. El seguimiento compartido queda para el final.
+Despues medir el efecto de la pausa visual ya implementada y evaluar el
+trabajo repetido del seguimiento. El seguimiento compartido queda al final.
 
 Las optimizaciones de configuracion y SQL son las primeras candidatas
 para conservar las funciones. Todas requieren comprobar tiempos y

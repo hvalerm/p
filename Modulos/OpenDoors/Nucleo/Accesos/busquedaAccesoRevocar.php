@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../../../util/Seguridad/verificar.php';
 require_once __DIR__ . '/../util/db.php';
 require_once __DIR__ . '/../util/vigencia_accesos.php';
+require_once __DIR__ . '/../util/listado_accesos.php';
 require_once __DIR__ . '/../../../../util/Seguridad/modulos.php';
 requerirSesion();
 $empresaOpenDoors = empresaOpenDoors();
@@ -17,26 +18,32 @@ if ($eliminado) {
 }
 $accesos = [];
 $error = '';
+$resultado = ['total' => 0, 'pagina' => 1, 'paginas' => 1];
+try {
+    $filtros = parametrosListadoAccesos($_GET);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    exit($e->getMessage());
+}
 
 // Solo accesos de la empresa de la cuenta con sesión iniciada
 try {
-    $stmt = getOpenDoorsPDO()->prepare(
-        'SELECT a.idAcceso AS id_acceso, a.activoDesde AS activo_desde, a.activoHasta AS activo_hasta, l.nombreLocal AS nombre_local, ? AS nombre_empresa,
-                a.ejecutado, a.habilitado, l.zonaHoraria,
-                (? BETWEEN a.activoDesde AND a.activoHasta AND a.habilitado = 1 AND a.ejecutado = 0) AS en_rango
-         FROM v_od_accesos a
-         INNER JOIN v_od_locales l ON l.idLocal = a.idLocal AND l.idEmpresa = a.idEmpresa
-         WHERE a.idEmpresa = ? AND a.visible = 1
-         ORDER BY a.idAcceso DESC'
-    );
-    $stmt->execute([$empresaOpenDoors['nombre_empresa'], ahoraVigenciaAccesos(), (int) $empresaOpenDoors['id_empresa']]);
-    $accesos = $stmt->fetchAll();
-} catch (PDOException $e) {
-    error_log('Error en listarAccesos: ' . $e->getMessage());
+    $resultado = consultarListadoAccesos(getOpenDoorsPDO(), $idEmpresa, $empresaOpenDoors['nombre_empresa'], $filtros, false);
+    $accesos = $resultado['accesos'];
+} catch (PDOException | LogicException $e) {
+    error_log('Error en busquedaAccesoRevocar: ' . $e->getMessage());
+    http_response_code(503);
     $error = 'No se pudieron cargar los accesos.';
 }
 
 $si = fn($v) => $v ? 'Sí' : 'No';
+$retorno = array_filter($filtros, static fn(string $valor): bool => $valor !== '');
+$hayFiltros = array_filter($retorno, static fn(string $valor, string $clave): bool => $clave !== 'pagina', ARRAY_FILTER_USE_BOTH);
+$retorno['pagina'] = (string) $resultado['pagina'];
+$parametrosLista = $retorno;
+if ($eliminar) $parametrosLista['modo'] = 'eliminar';
+if ($embed) $parametrosLista['embed'] = '1';
+if (isset($_GET['empresa'])) $parametrosLista['empresa'] = (string) $idEmpresa;
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -66,6 +73,8 @@ $si = fn($v) => $v ? 'Sí' : 'No';
         .exito { background: #e6f4ea; color: #1e7e34; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
         .si { color: #1e8e3e; font-weight: 700; }
         .no { color: #c0392b; font-weight: 700; }
+        .paginacion { display: flex; gap: 12px; align-items: center; margin-top: 16px; }
+        .paginacion a, .buscar { padding: 8px 14px; background: #3a8fb7; color: #fff; border: 0; border-radius: 6px; text-decoration: none; cursor: pointer; }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -76,23 +85,28 @@ $si = fn($v) => $v ? 'Sí' : 'No';
 
         <?php if ($error): ?>
             <p class="vacio"><?= $h($error) ?></p>
-        <?php elseif (!$accesos): ?>
-            <p class="vacio">Tu empresa no tiene accesos registrados.</p>
         <?php else: ?>
+            <form method="get">
+            <?php if ($eliminar): ?><input type="hidden" name="modo" value="eliminar"><?php endif; ?>
+            <?php if ($embed): ?><input type="hidden" name="embed" value="1"><?php endif; ?>
+            <?php if (isset($_GET['empresa'])): ?><input type="hidden" name="empresa" value="<?= $idEmpresa ?>"><?php endif; ?>
             <div class="filtros">
-                <div><label for="f-id">ID acceso</label><input type="search" id="f-id" data-col="0" autocomplete="off"></div>
-                <div><label for="f-desde">Activo desde (a partir de)</label><input type="date" id="f-desde"></div>
-                <div><label for="f-hasta">Activo hasta (hasta)</label><input type="date" id="f-hasta"></div>
-                <div><label for="f-local">Local</label><input type="search" id="f-local" data-col="3" autocomplete="off"></div>
-                <div><label for="f-empresa">Empresa</label><input type="search" id="f-empresa" data-col="4" autocomplete="off"></div>
+                <div><label for="f-id">ID acceso</label><input type="search" id="f-id" name="f_id" value="<?= $h($filtros['f_id']) ?>" autocomplete="off"></div>
+                <div><label for="f-desde">Activo desde (a partir de)</label><input type="date" id="f-desde" name="f_desde" value="<?= $h($filtros['f_desde']) ?>"></div>
+                <div><label for="f-hasta">Activo hasta (hasta)</label><input type="date" id="f-hasta" name="f_hasta" value="<?= $h($filtros['f_hasta']) ?>"></div>
+                <div><label for="f-local">Local</label><input type="search" id="f-local" name="f_local" value="<?= $h($filtros['f_local']) ?>" autocomplete="off"></div>
+                <div><label for="f-empresa">Empresa</label><input type="search" id="f-empresa" name="f_empresa" value="<?= $h($filtros['f_empresa']) ?>" autocomplete="off"></div>
                 <div><label for="f-ejecutado">Ejecutado</label>
-                    <select id="f-ejecutado" data-col="5" data-exacto="1"><option value="">Todos</option><option>Sí</option><option>No</option></select></div>
+                    <select id="f-ejecutado" name="f_ejecutado"><option value="">Todos</option><?php foreach (['Sí', 'No'] as $opcion): ?><option<?= $filtros['f_ejecutado'] === $opcion ? ' selected' : '' ?>><?= $opcion ?></option><?php endforeach; ?></select></div>
                 <div><label for="f-habilitado">Habilitado</label>
-                    <select id="f-habilitado" data-col="6" data-exacto="1"><option value="">Todos</option><option>Sí</option><option>No</option></select></div>
+                    <select id="f-habilitado" name="f_habilitado"><option value="">Todos</option><?php foreach (['Sí', 'No'] as $opcion): ?><option<?= $filtros['f_habilitado'] === $opcion ? ' selected' : '' ?>><?= $opcion ?></option><?php endforeach; ?></select></div>
                 <div><label for="f-enrango">¿Se puede usar?</label>
-                    <select id="f-enrango" data-col="7" data-exacto="1"><option value="">Todos</option><option>Sí</option><option>No</option></select></div>
+                    <select id="f-enrango" name="f_enrango"><option value="">Todos</option><?php foreach (['Sí', 'No'] as $opcion): ?><option<?= $filtros['f_enrango'] === $opcion ? ' selected' : '' ?>><?= $opcion ?></option><?php endforeach; ?></select></div>
             </div>
-            <p class="contador" id="contador" aria-live="polite"></p>
+            <button type="submit" class="buscar">Buscar</button>
+            </form>
+            <p class="contador" id="contador" aria-live="polite"><?= $resultado['total'] ?> acceso(s) encontrado(s)</p>
+            <?php if (!$accesos): ?><p class="vacio" id="sinResultados"><?= $hayFiltros ? 'Ningún acceso coincide con los filtros.' : 'Tu empresa no tiene accesos registrados.' ?></p><?php else: ?>
             <div class="tabla">
                 <table>
                     <thead>
@@ -109,67 +123,21 @@ $si = fn($v) => $v ? 'Sí' : 'No';
                                 <td><?= $si($a['ejecutado']) ?></td>
                                 <td><?= $si($a['habilitado']) ?></td>
                                 <td class="<?= $a['en_rango'] ? 'si' : 'no' ?>"><?= $si($a['en_rango']) ?></td>
-                                <td><a class="btn-fila <?= $eliminar || $a['habilitado'] ? 'revocar' : 'conceder' ?>" href="<?= $h(urlEmpresaOpenDoors('revocarAcceso?id=' . (int) $a['id_acceso'] . ($eliminar ? '&modo=eliminar' : '&origen=busqueda') . ($embed ? '&embed=1' : ''), $idEmpresa)) ?>"><?= $eliminar ? 'Eliminar' : ($a['habilitado'] ? 'Deshabilitar' : 'Habilitar') ?></a></td>
+                                <td><a class="btn-fila <?= $eliminar || $a['habilitado'] ? 'revocar' : 'conceder' ?>" href="<?= $h(urlListadoAccesos(urlEmpresaOpenDoors('revocarAcceso?id=' . (int) $a['id_acceso'] . ($eliminar ? '&modo=eliminar' : '&origen=busqueda') . ($embed ? '&embed=1' : ''), $idEmpresa), $retorno)) ?>"><?= $eliminar ? 'Eliminar' : ($a['habilitado'] ? 'Deshabilitar' : 'Habilitar') ?></a></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
-            <p class="vacio" id="sinResultados" hidden>Ningún acceso coincide con los filtros.</p>
+            <?php endif; ?>
+            <?php if ($resultado['paginas'] > 1): ?>
+            <nav class="paginacion" aria-label="Páginas de accesos">
+                <?php if ($resultado['pagina'] > 1): ?><a href="<?= $h(urlListadoAccesos('busquedaAccesoRevocar', array_merge($parametrosLista, ['pagina' => $resultado['pagina'] - 1]))) ?>">Anterior</a><?php endif; ?>
+                <span>Página <?= $resultado['pagina'] ?> de <?= $resultado['paginas'] ?></span>
+                <?php if ($resultado['pagina'] < $resultado['paginas']): ?><a href="<?= $h(urlListadoAccesos('busquedaAccesoRevocar', array_merge($parametrosLista, ['pagina' => $resultado['pagina'] + 1]))) ?>">Siguiente</a><?php endif; ?>
+            </nav>
+            <?php endif; ?>
         <?php endif; ?>
     </section>
-
-    <?php if ($accesos): ?>
-    <script>
-        (function () {
-            var filas = Array.prototype.slice.call(document.querySelectorAll('#cuerpo tr'));
-            var campos = Array.prototype.slice.call(document.querySelectorAll('.filtros [data-col]'));
-            var contador = document.getElementById('contador');
-            var sinResultados = document.getElementById('sinResultados');
-
-            var fDesde = document.getElementById('f-desde');
-            var fHasta = document.getElementById('f-hasta');
-
-            // Minúsculas y sin acentos para que "si" y "Sí" coincidan
-            function norm(s) {
-                return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-            }
-
-            var datos = filas.map(function (tr) {
-                return {
-                    tr: tr,
-                    desde: tr.dataset.desde,
-                    hasta: tr.dataset.hasta,
-                    celdas: Array.prototype.map.call(tr.cells, function (td) { return norm(td.textContent); })
-                };
-            });
-
-            function filtrar() {
-                var activos = campos.map(function (c) {
-                    return { col: +c.dataset.col, v: norm(c.value), exacto: !!c.dataset.exacto };
-                }).filter(function (f) { return f.v !== ''; });
-                var visibles = 0;
-                datos.forEach(function (x) {
-                    // El formato yyyy-mm-dd permite comparar como texto
-                    var ok = activos.every(function (f) {
-                        return f.exacto ? x.celdas[f.col] === f.v : x.celdas[f.col].indexOf(f.v) !== -1;
-                    }) && (!fDesde.value || x.desde >= fDesde.value)
-                       && (!fHasta.value || x.hasta <= fHasta.value);
-                    x.tr.hidden = !ok;
-                    if (ok) visibles++;
-                });
-                sinResultados.hidden = visibles !== 0;
-                contador.textContent = visibles + ' de ' + datos.length + ' accesos';
-            }
-
-            campos.forEach(function (c) {
-                c.addEventListener(c.tagName === 'SELECT' ? 'change' : 'input', filtrar);
-            });
-            fDesde.addEventListener('input', filtrar);
-            fHasta.addEventListener('input', filtrar);
-            filtrar();
-        })();
-    </script>
-    <?php endif; ?>
 </body>
 </html>

@@ -10,15 +10,15 @@ function comprobarUbicacion(bool $condicion, string $mensaje): void
     }
 }
 
-$lat20m = rad2deg(20 / 6371000);
+$lat50m = rad2deg(50 / 6371000);
 comprobarUbicacion(validarUbicacionAcceso(0, 0, 0, 0, 0) === null, 'Las coordenadas cero deben ser válidas.');
-comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat20m, 0, 0) === null, 'Debe aceptar exactamente 20 m.');
-comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat20m * 0.999, 0, 0) === null, 'Debe aceptar menos de 20 m.');
-comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat20m * 1.001, 0, 0) !== null, 'Debe rechazar más de 20 m sin tolerancia.');
-comprobarUbicacion(validarUbicacionAcceso(0, 0, rad2deg(30 / 6371000), 0, 10) === null,
-    'Debe aceptar exactamente 20 m más precisión.');
-comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat20m * 1.45, 0, 10) === null, 'Debe aceptar la tolerancia de precisión.');
-comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat20m * 1.55, 0, 10) !== null, 'Debe rechazar fuera de 20 m más precisión.');
+comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat50m, 0, 0) === null, 'Debe aceptar exactamente 50 m.');
+comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat50m * 0.999, 0, 0) === null, 'Debe aceptar menos de 50 m.');
+comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat50m * 1.001, 0, 0) !== null, 'Debe rechazar más de 50 m sin tolerancia.');
+comprobarUbicacion(validarUbicacionAcceso(0, 0, rad2deg(60 / 6371000), 0, 10) === null,
+    'Debe aceptar exactamente 50 m más precisión.');
+comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat50m * 1.19, 0, 10) === null, 'Debe aceptar la tolerancia de precisión.');
+comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat50m * 1.21, 0, 10) !== null, 'Debe rechazar fuera de 50 m más precisión.');
 comprobarUbicacion(validarUbicacionAcceso(null, 0, 0, 0, 0) !== null
     && validarUbicacionAcceso(0, null, 0, 0, 0) !== null, 'Ambas coordenadas del lugar son obligatorias.');
 foreach ([[91, 0, 1], [0, 181, 1], [0, 0, -1], [0, 0, '1e999'], [[], 0, 1]] as [$lat, $lon, $precision]) {

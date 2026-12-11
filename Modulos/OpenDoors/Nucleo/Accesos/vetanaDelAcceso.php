@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../../../util/Seguridad/verificar.php';
 require_once __DIR__ . '/../util/db.php';
 require_once __DIR__ . '/../util/vigencia_accesos.php';
+require_once __DIR__ . '/../util/listado_accesos.php';
 require_once __DIR__ . '/../../../../util/Seguridad/modulos.php';
 requerirSesion();
 $empresaOpenDoors = empresaOpenDoors();
@@ -9,16 +10,11 @@ $empresaOpenDoors = empresaOpenDoors();
 $h = fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $idAcceso = filter_var($_GET['id'] ?? $_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $embed = isset($_GET['embed']) || isset($_POST['embed']);
-$filtros = [];
-foreach (['f_id', 'f_desde', 'f_hasta', 'f_local', 'f_local_id', 'f_empresa', 'f_ejecutado', 'f_habilitado', 'f_enrango'] as $claveFiltro) {
-    $valor = $_POST[$claveFiltro] ?? $_GET[$claveFiltro] ?? null;
-    if ($valor !== null) {
-        if (!is_string($valor)) {
-            http_response_code(400);
-            exit('Filtro no válido.');
-        }
-        $filtros[$claveFiltro] = $valor;
-    }
+try {
+    $filtros = filtrosRetornoAccesos($_GET, $_POST);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    exit($e->getMessage());
 }
 $urlLista = urlEmpresaOpenDoors('listarAccesos' . ($embed ? '?embed=1' : ''), (int) $empresaOpenDoors['id_empresa']);
 if ($filtros) {

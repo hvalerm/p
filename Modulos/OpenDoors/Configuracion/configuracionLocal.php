@@ -97,6 +97,10 @@ session_write_close();
                 <input id="nombreLocal" name="nombreLocal" value="<?= $h($local['nombreLocal']) ?>" maxlength="50" required>
                 <label for="direccionLocal">Dirección</label>
                 <input id="direccionLocal" name="direccionLocal" value="<?= $h($local['direccionLocal']) ?>" maxlength="100" required>
+                <label for="latitud">Latitud</label>
+                <input id="latitud" value="<?= $h($local['latitud'] ?? 'No indicado') ?>" readonly>
+                <label for="longitud">Longitud</label>
+                <input id="longitud" value="<?= $h($local['longitud'] ?? 'No indicado') ?>" readonly>
                 <label for="zonaHoraria">Zona horaria</label>
                 <div id="filtroZonaHoraria" class="filtro-zona" hidden>
                     <input type="search" id="buscarZonaHoraria" aria-label="Buscar zona horaria" aria-controls="zonaHoraria" placeholder="Buscar por ciudad o región" autocomplete="off">

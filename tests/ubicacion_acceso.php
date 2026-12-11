@@ -27,9 +27,9 @@ foreach ([[91, 0, 1], [0, 181, 1], [0, 0, -1], [0, 0, '1e999'], [[], 0, 1]] as [
 
 $raiz = dirname(__DIR__);
 $tmp = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'od_ubicacion_' . bin2hex(random_bytes(6));
-$directorios = [$tmp, $tmp . '/Modulos', $tmp . '/Modulos/OpenDoors', $tmp . '/Modulos/OpenDoors/Nucleo',
+$directorios = [$tmp, $tmp . '/Modulos', $tmp . '/Modulos/OpenDoors', $tmp . '/Modulos/OpenDoors/Configuracion', $tmp . '/Modulos/OpenDoors/Nucleo',
     $tmp . '/Modulos/OpenDoors/Nucleo/util', $tmp . '/Modulos/OpenDoors/Nucleo/ApiSystem',
-    $tmp . '/util', $tmp . '/util/Seguridad', $tmp . '/util/Configuracion'];
+    $tmp . '/util', $tmp . '/util/Seguridad', $tmp . '/util/Configuracion', $tmp . '/util/BaseDatos'];
 $archivos = [];
 $variableAnterior = getenv('OD_GPS_TEST_DB');
 try {
@@ -37,6 +37,9 @@ try {
         if (!mkdir($directorio)) throw new RuntimeException('No se pudo crear el directorio de prueba.');
     }
     $copias = [
+        'Modulos/OpenDoors/Configuracion/comunLocales.php',
+        'Modulos/OpenDoors/Configuracion/locales.php',
+        'Modulos/OpenDoors/Configuracion/configuracionLocal.php',
         'Modulos/OpenDoors/Nucleo/accesoPuerta.php',
         'Modulos/OpenDoors/Nucleo/ApiSystem/ordenDeApertura_porLinkAcceso.php',
         'Modulos/OpenDoors/Nucleo/util/ubicacion_acceso.php',
@@ -69,7 +72,9 @@ function validarLicenciaOpenDoors(PDO $pdo, int $empresa): void {}
 PHP,
         'Modulos/OpenDoors/Nucleo/util/iniciar_seguimiento.php' => '<?php function iniciarSeguimientoApertura(int $l, int $e, string $s): void {}',
         'util/Seguridad/estado_modulo.php' => '<?php function requerirModuloGlobal(string $n, bool $j = false): void {}',
-        'util/Seguridad/verificar.php' => '<?php function iniciarSesionSegura(): void {}',
+        'util/Seguridad/verificar.php' => '<?php function iniciarSesionSegura(): void {} function requerirSesion(): void { session_start(); }',
+        'util/Seguridad/modulos.php' => '<?php function empresaOpenDoors(): array { return ["id_empresa" => 1, "nombre_empresa" => "Empresa"]; } function urlEmpresaOpenDoors(string $url, int $idEmpresa): string { return $url; }',
+        'util/BaseDatos/db.php' => '<?php',
         'util/Configuracion/DatosWeb.php' => '<?php $urlBase = ""; $nombreWeb = "Prueba"; $urlApiOrdenApertura = "/orden"; $urlAccesoPuerta = "/acceso";',
     ];
     foreach ($stubs as $archivo => $contenido) {
@@ -80,7 +85,7 @@ PHP,
     $pdo = new PDO('sqlite:' . $base, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $archivos[] = $base;
     $pdo->exec("CREATE TABLE v_od_locales (idLocal INTEGER, idEmpresa INTEGER, nombreLocal TEXT, direccionLocal TEXT,
-        zonaHoraria TEXT, latitud REAL, longitud REAL, eliminado INTEGER, habilitado INTEGER, accionar INTEGER,
+        zonaHoraria TEXT, latitud TEXT, longitud TEXT, eliminado INTEGER, habilitado INTEGER, accionar INTEGER,
         aperturaId TEXT, aperturaEstado TEXT, aperturaVenceEn TEXT, aperturaIdAcceso INTEGER)");
     $pdo->exec("CREATE TABLE v_od_accesos (idAcceso INTEGER, idLocal INTEGER, idEmpresa INTEGER, token TEXT,
         activoDesde TEXT, activoHasta TEXT, habilitado INTEGER, ejecutado INTEGER)");
@@ -117,6 +122,35 @@ PHP;
 
     $pagina = 'Modulos/OpenDoors/Nucleo/accesoPuerta.php';
     $api = 'Modulos/OpenDoors/Nucleo/ApiSystem/ordenDeApertura_porLinkAcceso.php';
+    $listaConfig = 'Modulos/OpenDoors/Configuracion/locales.php';
+    $fichaConfig = 'Modulos/OpenDoors/Configuracion/configuracionLocal.php';
+    $pdo->exec('UPDATE v_od_locales SET latitud = NULL, longitud = NULL');
+    [$estado, $lista] = $solicitar($listaConfig, []);
+    [$estadoFicha, $ficha] = $solicitar($fichaConfig, [], ['id' => 1]);
+    comprobarUbicacion($estado === 200 && $estadoFicha === 200
+        && str_contains($lista, '<dt>Latitud</dt><dd>No indicado</dd>')
+        && str_contains($lista, '<dt>Longitud</dt><dd>No indicado</dd>')
+        && str_contains($ficha, 'id="latitud" value="No indicado" readonly')
+        && str_contains($ficha, 'id="longitud" value="No indicado" readonly'),
+        'La configuración debe indicar cuando faltan ambas coordenadas.');
+    $pdo->exec("UPDATE v_od_locales SET latitud = NULL, longitud = '0.0000000'");
+    [$estado, $lista] = $solicitar($listaConfig, []);
+    [$estadoFicha, $ficha] = $solicitar($fichaConfig, [], ['id' => 1]);
+    comprobarUbicacion($estado === 200 && $estadoFicha === 200
+        && str_contains($lista, '<dt>Latitud</dt><dd>No indicado</dd>')
+        && str_contains($lista, '<dt>Longitud</dt><dd>0.0000000</dd>')
+        && str_contains($ficha, 'id="latitud" value="No indicado" readonly')
+        && str_contains($ficha, 'id="longitud" value="0.0000000" readonly'),
+        'La configuración debe mostrar cada coordenada, incluyendo cero y valores nulos.');
+    $pdo->exec("UPDATE v_od_locales SET latitud = '-12.1234567', longitud = NULL");
+    [$estado, $lista] = $solicitar($listaConfig, []);
+    [$estadoFicha, $ficha] = $solicitar($fichaConfig, [], ['id' => 1]);
+    comprobarUbicacion($estado === 200 && $estadoFicha === 200
+        && str_contains($lista, '<dt>Latitud</dt><dd>-12.1234567</dd>')
+        && str_contains($lista, '<dt>Longitud</dt><dd>No indicado</dd>')
+        && str_contains($ficha, 'id="latitud" value="-12.1234567" readonly')
+        && str_contains($ficha, 'id="longitud" value="No indicado" readonly'),
+        'La configuración debe mostrar la longitud nula independientemente de la latitud.');
     $gps = ['latitud' => '0', 'longitud' => '0', 'precision' => '1'];
     foreach ([[null, null], [null, 0], [0, null]] as [$latitud, $longitud]) {
         $stmt = $pdo->prepare('UPDATE v_od_locales SET latitud = ?, longitud = ?');

@@ -263,7 +263,7 @@ recFin();
         (3, 'Otro & <modulo>')");
     $pdo->exec('INSERT INTO empresas_modulos (idEmpresa, idModulo, habilitado) VALUES (1, 1, 1), (1, 2, 1)');
     $pdo->exec('CREATE TABLE locales (idLocal INTEGER PRIMARY KEY, idEmpresa INTEGER,
-        nombreLocal TEXT, direccionLocal TEXT, eliminado INTEGER DEFAULT 0, habilitado INTEGER DEFAULT 1,
+        nombreLocal TEXT, direccionLocal TEXT, latitud TEXT, longitud TEXT, eliminado INTEGER DEFAULT 0, habilitado INTEGER DEFAULT 1,
         accionar INTEGER DEFAULT 0, zonaHoraria TEXT NOT NULL DEFAULT "America/Guayaquil",
         aperturaId TEXT, aperturaEstado TEXT, aperturaVenceEn TEXT,
         aperturaIdAcceso INTEGER UNIQUE REFERENCES accesos(idAcceso))');

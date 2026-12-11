@@ -53,6 +53,8 @@ session_write_close();
                         <h2><?= $h($local['nombreLocal']) ?></h2>
                         <dl>
                             <div><dt>Dirección</dt><dd><?= $h($local['direccionLocal']) ?></dd></div>
+                            <div><dt>Latitud</dt><dd><?= $h($local['latitud'] ?? 'No indicado') ?></dd></div>
+                            <div><dt>Longitud</dt><dd><?= $h($local['longitud'] ?? 'No indicado') ?></dd></div>
                             <div><dt>Zona horaria</dt><dd><?= $h($local['zonaHoraria']) ?></dd></div>
                             <div><dt>Empresa</dt><dd><?= $h($local['nombreEmpresa']) ?></dd></div>
                             <div><dt>Eliminado</dt><dd><?= $local['eliminado'] ? 'Sí' : 'No' ?></dd></div>

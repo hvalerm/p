@@ -93,10 +93,9 @@ $errorUbicacion = $estado === 'valido'
         $_POST['longitud'] ?? null, $_POST['precision'] ?? null)
     : null;
 $mensajeDisponibilidad = $estado === 'valido'
-    ? (!$ubicacionConfigurada ? $errorUbicacion
-        : ($aperturaPendiente
-            ? 'Hay una apertura en curso. Por favor, espera unos segundos; normalmente tarda menos de un minuto.'
-            : ($estadoDispositivo !== 'activo' ? mensajeEstadoDispositivo($estadoDispositivo) : $errorUbicacion)))
+    ? ($aperturaPendiente
+        ? 'Hay una apertura en curso. Por favor, espera unos segundos; normalmente tarda menos de un minuto.'
+        : ($estadoDispositivo !== 'activo' ? mensajeEstadoDispositivo($estadoDispositivo) : $errorUbicacion))
     : $mensajes[$estado];
 $puedeAbrir = $estado === 'valido' && !$aperturaPendiente && $estadoDispositivo === 'activo' && $errorUbicacion === null;
 // Validación previa al clic en "Abrir puerta": responde el estado actual del acceso en JSON
@@ -152,7 +151,7 @@ if ($esValidacion) {
             </div>
             <div class="unico">Este enlace es de un único uso: se podrá volver a intentar si la apertura falla, pero no después de una apertura confirmada.</div>
 
-            <form method="post" action="<?= $h(parse_url($urlApiOrdenApertura, PHP_URL_PATH)) ?>" id="formAbrir" data-accion-estado="validar" data-ubicacion="1">
+            <form method="post" action="<?= $h(parse_url($urlApiOrdenApertura, PHP_URL_PATH)) ?>" id="formAbrir" data-accion-estado="validar" data-ubicacion="<?= $ubicacionConfigurada ? '1' : '0' ?>">
                 <input type="hidden" name="token" value="<?= $h($token) ?>">
                 <input type="hidden" name="confirmar" value="1">
                 <input type="hidden" name="latitud">

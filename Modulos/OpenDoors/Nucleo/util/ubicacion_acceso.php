@@ -14,6 +14,9 @@ function ubicacionLocalConfigurada(mixed $latitud, mixed $longitud): bool
 
 function validarUbicacionAcceso(mixed $latitudLocal, mixed $longitudLocal, mixed $latitud, mixed $longitud, mixed $precision): ?string
 {
+    if ($latitudLocal === null || $longitudLocal === null) {
+        return null;
+    }
     if (!ubicacionLocalConfigurada($latitudLocal, $longitudLocal)) {
         return 'El lugar no tiene una ubicación válida configurada. Contacta al anfitrión.';
     }

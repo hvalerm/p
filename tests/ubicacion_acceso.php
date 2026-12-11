@@ -19,8 +19,11 @@ comprobarUbicacion(validarUbicacionAcceso(0, 0, rad2deg(60 / 6371000), 0, 10) ==
     'Debe aceptar exactamente 50 m más precisión.');
 comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat50m * 1.19, 0, 10) === null, 'Debe aceptar la tolerancia de precisión.');
 comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat50m * 1.21, 0, 10) !== null, 'Debe rechazar fuera de 50 m más precisión.');
-comprobarUbicacion(validarUbicacionAcceso(null, 0, 0, 0, 0) !== null
-    && validarUbicacionAcceso(0, null, 0, 0, 0) !== null, 'Ambas coordenadas del lugar son obligatorias.');
+comprobarUbicacion(validarUbicacionAcceso(null, 0, null, null, null) === null
+    && validarUbicacionAcceso(0, null, null, null, null) === null,
+    'Debe omitir el GPS si alguna coordenada del lugar es NULL.');
+comprobarUbicacion(validarUbicacionAcceso(91, 0, 0, 0, 0) !== null,
+    'Debe rechazar coordenadas definidas pero inválidas.');
 foreach ([[91, 0, 1], [0, 181, 1], [0, 0, -1], [0, 0, '1e999'], [[], 0, 1]] as [$lat, $lon, $precision]) {
     comprobarUbicacion(validarUbicacionAcceso(0, 0, $lat, $lon, $precision) !== null, 'Debe rechazar ubicaciones inválidas.');
 }
@@ -156,19 +159,24 @@ PHP;
         $stmt = $pdo->prepare('UPDATE v_od_locales SET latitud = ?, longitud = ?');
         $stmt->execute([$latitud, $longitud]);
         [, $html] = $solicitar($pagina, [], ['token' => 'Prueba']);
-        comprobarUbicacion(str_contains($html, 'no tiene una ubicación válida configurada')
-            && preg_match('/id="btnAbrir"[^>]*disabled/', $html) === 1,
-            'El enlace debe deshabilitar la apertura cuando falta una coordenada.');
-        [$estado] = $solicitar($api, ['token' => 'Prueba'] + $gps);
-        comprobarUbicacion($estado === 409, 'La API debe rechazar un lugar sin coordenadas.');
+        $consulta = $solicitar($pagina, ['accion' => 'validar', 'token' => 'Prueba']);
+        comprobarUbicacion(!str_contains($html, 'id="btnAbrir" disabled')
+            && str_contains($html, 'data-ubicacion="0"')
+            && (json_decode($consulta[1], true)['valido'] ?? false) === true,
+            'Debe permitir abrir sin GPS si alguna coordenada del lugar es NULL.');
+        [$estado] = $solicitar($api, ['token' => 'Prueba']);
+        comprobarUbicacion($estado === 200, 'La API debe emitir la orden sin GPS si falta una coordenada.');
+        $pdo->exec('UPDATE v_od_locales SET accionar = 0, aperturaId = NULL, aperturaEstado = NULL,
+            aperturaVenceEn = NULL, aperturaIdAcceso = NULL');
     }
     $pdo->exec('UPDATE v_od_locales SET latitud = 0, longitud = 0');
     [, $body] = $solicitar($pagina, ['accion' => 'validar', 'token' => 'Prueba'] + $gps);
     comprobarUbicacion((json_decode($body, true)['valido'] ?? false) === true, 'Debe aceptar la posición próxima.');
     $pdo->exec('UPDATE v_od_locales SET latitud = NULL');
-    [$estado, $body] = $solicitar($api, ['token' => 'Prueba'] + $gps);
-    comprobarUbicacion($estado === 409 && str_contains($body, 'no tiene una ubicación válida configurada'),
-        'La API debe volver a comprobar la configuración del lugar al emitir.');
+    [$estado] = $solicitar($api, ['token' => 'Prueba']);
+    comprobarUbicacion($estado === 200, 'La API debe omitir la validación GPS si latitud es NULL.');
+    $pdo->exec('UPDATE v_od_locales SET accionar = 0, aperturaId = NULL, aperturaEstado = NULL,
+        aperturaVenceEn = NULL, aperturaIdAcceso = NULL');
     $pdo->exec('UPDATE v_od_locales SET latitud = 0');
     [$estado, $body] = $solicitar($api, ['token' => 'Prueba', 'latitud' => '0.001', 'longitud' => '0', 'precision' => '1']);
     comprobarUbicacion($estado === 409 && str_contains($body, 'fuera del área permitida')

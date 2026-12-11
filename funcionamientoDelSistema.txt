@@ -211,12 +211,14 @@ solicitud por POST. La orden valida acceso, empresa, licencia y dispositivo.
 El enlace es de un solo uso: se reserva mientras hay una apertura pendiente
 y se marca ejecutado al confirmarse una apertura exitosa.
 
-Los accesos publicos requieren latitud y longitud validas en el lugar y la
+Cuando el lugar tiene latitud y longitud, los accesos publicos requieren la
 ubicacion del navegador. Se comprueba la distancia en el servidor tanto al
 verificar disponibilidad como al emitir la orden, usando 50 metros mas la
 precision declarada por el navegador. Antes de emitir se solicita una nueva
-lectura GPS. Si faltan coordenadas, permiso, ubicacion o precision validos, o
-si esta fuera del area, se bloquea la apertura y se informa el motivo.
+lectura GPS. Si falta cualquiera de las coordenadas del lugar, la apertura
+continua sin validacion GPS. Si las coordenadas estan definidas, pero faltan
+permiso, ubicacion o precision validos, o se esta fuera del area, se bloquea
+la apertura y se informa el motivo.
 La geolocalizacion requiere HTTPS (o localhost) y permiso del usuario. La
 precision es una estimacion: un margen grande amplia el area admitida y los
 datos del navegador se pueden manipular; no prueban la presencia fisica.
@@ -228,7 +230,8 @@ existente consultar migraciones\ubicacion_accesos.sql. Comparar primero su
 definicion de vista y referencias con las instaladas. La migracion requiere
 respaldo y autorizacion administrativa; no se ejecuta desde la aplicacion.
 Los clientes de la API publica de orden por enlace deben enviar latitud,
-longitud y precision en metros; ya no se aceptan ordenes sin estos datos.
+longitud y precision en metros cuando ambas coordenadas del lugar estan
+definidas; se aceptan ordenes sin esos datos si alguna coordenada es NULL.
 
 La ultima solicitud, su estado y vencimiento se guardan en el lugar, no en
 solicitudes_apertura. aperturas.php bloquea el local en transaccion, valida

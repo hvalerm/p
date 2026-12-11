@@ -14,6 +14,7 @@ $error = '';
 $creado = null;
 $telefonoSoporte = null;
 $errorTelefonoSoporte = false;
+$requiereConsentimientoUbicacion = false;
 $desde = is_string($_POST['activo_desde'] ?? null) ? trim($_POST['activo_desde']) : '';
 $hasta = is_string($_POST['activo_hasta'] ?? null) ? trim($_POST['activo_hasta']) : '';
 

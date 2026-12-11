@@ -284,5 +284,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             this.setAttribute('aria-label', mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña');
         });
     </script>
+    <script src="util/Interfaz/procesando.js"></script>
 </body>
 </html>

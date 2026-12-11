@@ -84,6 +84,7 @@ function recFin(bool $mostrarVolver = true): void
     ?>
         <?php if ($mostrarVolver): ?><a class="volver" href="login">Volver a iniciar sesión</a><?php endif; ?>
     </main>
+    <script src="util/Interfaz/procesando.js"></script>
 </body>
 </html>
 <?php

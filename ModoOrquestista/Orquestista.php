@@ -455,6 +455,7 @@ if (!isset($validas[$actual])) {
     <?php foreach ($scriptsModulos as $scriptModulo): ?>
     <script src="<?= $h($scriptModulo) ?>"></script>
     <?php endforeach; ?>
+    <script src="../util/Interfaz/procesando.js"></script>
     <script>
         var body = document.body;
 

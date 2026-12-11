@@ -599,5 +599,6 @@ if ($bloqueado) {
         paisTelefono.addEventListener('change', actualizarPrefijoOtro);
         actualizarPrefijoOtro();
     </script>
+    <script src="../util/Interfaz/procesando.js"></script>
 </body>
 </html>

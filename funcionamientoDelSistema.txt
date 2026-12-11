@@ -116,6 +116,13 @@ La ficha sincroniza Accionar, Abrir puerta y Anular apertura con el estado
 confirmado: mientras hay una solicitud pendiente no permite emitir otra orden,
 pero mantiene disponible la anulacion. La anulacion se envia en segundo plano
 y el iframe notifica los cambios de estado al local.
+El panel muestra "Procesando, por favor espere..." si un formulario, enlace
+interno o solicitud iniciada por un clic sigue pendiente despues de un segundo.
+El aviso se oculta al terminar la solicitud o cargar la pagina destino; las
+consultas automaticas y los cambios de interfaz sin peticiones no lo activan.
+ModoOrquestista\Orquestista.php instala el seguimiento tambien en su iframe.
+Las pantallas independientes de acceso, login, recuperacion y configuracion
+inicial cargan el mismo recurso util\Interfaz\procesando.js.
 Consultar los menus de ambos modulos y Orquestista.php antes de cambiar el
 contrato, las rutas o la navegacion multiempresa.
 

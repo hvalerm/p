@@ -157,5 +157,6 @@ if ($esValidacion) {
     <?php if ($estado === 'valido'): ?>
     <?php require __DIR__ . '/util/monitor_apertura.php'; ?>
     <?php endif; ?>
+    <script src="<?= $h($urlBase . '/util/Interfaz/procesando.js') ?>"></script>
 </body>
 </html>

@@ -92,7 +92,9 @@ try {
     }
 } catch (PDOException $e) {
     error_log('Error en CrearAccesoLocal: ' . $e->getMessage());
-    $error = 'Ocurrió un error al guardar el acceso.';
+    $error = $e->getCode() === '42S22' || ($e->errorInfo[1] ?? null) === 1054
+        ? 'La vista v_od_locales no expone latitud y longitud. Actualízala con migraciones/ubicacion_accesos.sql y vuelve a intentarlo.'
+        : 'Ocurrió un error al consultar o guardar el acceso.';
 }
 $urlLista = urlEmpresaOpenDoors('SeleccionarLocalAcceso' . ($embed ? '?embed=1' : ''), (int) $empresaOpenDoors['id_empresa']);
 $urlVolver = urlEmpresaOpenDoors('../Locales/localSeleccionado?id=' . (int) $idLocal . ($embed ? '&embed=1' : ''), (int) $empresaOpenDoors['id_empresa']);
@@ -138,8 +140,8 @@ $urlSoporte = $telefonoSoporte !== null
 <body>
     <section class="panel">
         <?php if (!$local): ?>
-            <h1>Local no encontrado</h1>
-            <p>El local no existe o no pertenece a tu empresa.</p>
+            <h1><?= $error !== '' ? 'No se pudo cargar el local' : 'Local no encontrado' ?></h1>
+            <p><?= $h($error !== '' ? $error : 'El local no existe o no pertenece a tu empresa.') ?></p>
             <div class="acciones" style="margin-top:18px"><a class="btn enlace" href="<?= $h($urlLista) ?>">Volver a la lista</a></div>
         <?php else: ?>
             <h1>Crear acceso</h1>

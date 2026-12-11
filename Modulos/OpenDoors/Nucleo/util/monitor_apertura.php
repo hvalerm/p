@@ -18,6 +18,12 @@
         var cargaConfirmacion = document.getElementById('confirmacionCargando');
         var errorApertura = document.getElementById('errorApertura');
         var esperandoConfirmacion = false;
+        var requiereUbicacion = form.dataset.ubicacion === '1';
+        var posicion = null;
+        var errorUbicacion = '';
+        var seguimientoUbicacion = null;
+        var reintentarUbicacion = document.getElementById('reintentarUbicacion');
+        var errorEnvio = document.getElementById('errorUbicacionEnvio');
         try {
             if (window.top.document) ventana = window.top;
         } catch (error) {
@@ -43,7 +49,52 @@
             timer = null;
             if (controller) controller.abort();
             controller = null;
+            if (seguimientoUbicacion !== null) {
+                navigator.geolocation.clearWatch(seguimientoUbicacion);
+                seguimientoUbicacion = null;
+                posicion = null;
+            }
             btn.disabled = true;
+        }
+
+        function guardarPosicion(resultado) {
+            posicion = resultado.coords;
+            errorUbicacion = '';
+            if (reintentarUbicacion) reintentarUbicacion.hidden = true;
+        }
+
+        function informarErrorUbicacion(error) {
+            posicion = null;
+            errorUbicacion = error && error.code === 1
+                ? 'Permite el acceso a tu ubicación en el navegador para usar este acceso.'
+                : 'No se pudo obtener tu ubicación. Activa el GPS y vuelve a intentarlo.';
+            if (seguimientoUbicacion !== null) {
+                navigator.geolocation.clearWatch(seguimientoUbicacion);
+                seguimientoUbicacion = null;
+            }
+            if (reintentarUbicacion) reintentarUbicacion.hidden = false;
+        }
+
+        function iniciarUbicacion() {
+            if (seguimientoUbicacion !== null) return;
+            if (!navigator.geolocation) {
+                informarErrorUbicacion(null);
+                return;
+            }
+            seguimientoUbicacion = navigator.geolocation.watchPosition(
+                function (resultado) { guardarPosicion(resultado); consultar(); },
+                function (error) { informarErrorUbicacion(error); consultar(); },
+                { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+            );
+        }
+
+        if (reintentarUbicacion) {
+            reintentarUbicacion.addEventListener('click', function () {
+                reintentarUbicacion.hidden = true;
+                errorUbicacion = '';
+                iniciarUbicacion();
+                consultar();
+            });
         }
 
         function actualizarEstadoApertura(estado) {
@@ -168,6 +219,11 @@
                 if (token) datos.set('token', token.value);
                 var empresa = form.querySelector('[name="empresa"]');
                 if (empresa) datos.set('empresa', empresa.value);
+                if (requiereUbicacion && posicion) {
+                    datos.set('latitud', posicion.latitude);
+                    datos.set('longitud', posicion.longitude);
+                    datos.set('precision', posicion.accuracy);
+                }
                 var res = await fetch(window.location.href, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -183,6 +239,16 @@
                 }
                 if (!res.ok) throw new Error('No se pudo consultar el estado.');
                 if (!actual.signal.aborted && visible() && !enviando) {
+                    if (requiereUbicacion && estado.ubicacionConfigurada) {
+                        if (seguimientoUbicacion === null && !errorUbicacion) iniciarUbicacion();
+                        if (!posicion && errorUbicacion) estado.mensaje = errorUbicacion;
+                    } else if (requiereUbicacion) {
+                        if (seguimientoUbicacion !== null) navigator.geolocation.clearWatch(seguimientoUbicacion);
+                        seguimientoUbicacion = null;
+                        posicion = null;
+                        errorUbicacion = '';
+                        reintentarUbicacion.hidden = true;
+                    }
                     if (typeof estado.aperturaPendiente === 'boolean') {
                         actualizarEstadoApertura(estado.aperturaPendiente ? 'pendiente' : 'sin_solicitud');
                     }
@@ -213,15 +279,53 @@
             setTimeout(function () { if (!visible()) detener(); }, 0);
         });
         ventana.addEventListener('focus', iniciar);
-        window.addEventListener('pagehide', detener);
+        window.addEventListener('pagehide', function () {
+            detener();
+        });
         window.addEventListener('pageshow', function () {
             enviando = false;
             iniciar();
         });
-        form.addEventListener('submit', function () {
+        form.addEventListener('submit', async function (event) {
+            if (requiereUbicacion) event.preventDefault();
+            if (enviando) return;
             enviando = true;
             detener();
             btn.textContent = 'Abriendo puerta...';
+            if (requiereUbicacion) {
+                errorEnvio.hidden = true;
+                try {
+                    if (!navigator.geolocation) throw new Error('Tu navegador no permite consultar la ubicación.');
+                    var actual = await new Promise(function (resolve, reject) {
+                        navigator.geolocation.getCurrentPosition(resolve, reject, {
+                            enableHighAccuracy: true, maximumAge: 0, timeout: 15000
+                        });
+                    });
+                    guardarPosicion(actual);
+                    var datos = new URLSearchParams(new FormData(form));
+                    datos.set('latitud', actual.coords.latitude);
+                    datos.set('longitud', actual.coords.longitude);
+                    datos.set('precision', actual.coords.accuracy);
+                    var respuesta = await fetch(form.action, {
+                        method: 'POST', body: datos, credentials: 'same-origin', cache: 'no-store'
+                    });
+                    if (respuesta.redirected) {
+                        window.location.href = respuesta.url;
+                        return;
+                    }
+                    var resultado = await respuesta.json();
+                    throw new Error(resultado.mensaje || 'No se pudo completar la apertura.');
+                } catch (error) {
+                    if (typeof error.code === 'number') informarErrorUbicacion(error);
+                    errorEnvio.textContent = typeof error.code === 'number' ? errorUbicacion
+                        : (error.message || 'No se pudo completar la apertura. Inténtalo nuevamente.');
+                    errorEnvio.hidden = false;
+                    enviando = false;
+                    btn.textContent = 'Abrir puerta';
+                    iniciar();
+                }
+                return;
+            }
             if (confirmacion && frameConfirmacion && cargaConfirmacion && errorApertura) {
                 actualizarEstadoApertura('solicitando');
                 esperandoConfirmacion = true;

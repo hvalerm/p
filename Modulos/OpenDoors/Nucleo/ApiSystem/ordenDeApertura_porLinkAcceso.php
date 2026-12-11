@@ -3,6 +3,7 @@ require_once __DIR__ . '/../util/db.php';
 require_once __DIR__ . '/../util/aperturas.php';
 require_once __DIR__ . '/../util/iniciar_seguimiento.php';
 require_once __DIR__ . '/../util/estado_dispositivo.php';
+require_once __DIR__ . '/../util/ubicacion_acceso.php';
 require_once __DIR__ . '/../../../../util/Seguridad/verificar.php';
 require_once __DIR__ . '/../util/vigencia_accesos.php';
 require_once __DIR__ . '/../../../../util/Seguridad/estado_modulo.php';
@@ -101,6 +102,18 @@ try {
     if ($ahora < $acceso['activo_desde'] || $ahora > $acceso['activo_hasta']) {
         $pdo->commit();
         responder(403, false, 'El acceso está fuera de su horario de vigencia.');
+    }
+
+    $stmt = $pdo->prepare('SELECT latitud, longitud FROM v_od_locales WHERE idLocal = ? AND idEmpresa = ?');
+    $stmt->execute([$acceso['id_local'], $acceso['id_empresa']]);
+    $ubicacion = $stmt->fetch();
+    if (!$ubicacion) {
+        throw new DomainException('El lugar ya no está disponible.');
+    }
+    $errorUbicacion = validarUbicacionAcceso($ubicacion['latitud'], $ubicacion['longitud'],
+        $_POST['latitud'] ?? null, $_POST['longitud'] ?? null, $_POST['precision'] ?? null);
+    if ($errorUbicacion !== null) {
+        throw new DomainException($errorUbicacion);
     }
 
     $pendiente = $pdo->prepare("SELECT idLocal FROM v_od_locales WHERE aperturaIdAcceso = ? AND aperturaEstado = 'pendiente'");

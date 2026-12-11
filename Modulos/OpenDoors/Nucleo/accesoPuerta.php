@@ -4,9 +4,11 @@ require_once __DIR__ . '/../../../util/Configuracion/DatosWeb.php';
 require_once __DIR__ . '/util/vigencia_accesos.php';
 require_once __DIR__ . '/util/estado_dispositivo.php';
 require_once __DIR__ . '/util/aperturas.php';
+require_once __DIR__ . '/util/ubicacion_acceso.php';
 require_once __DIR__ . '/../../../util/Seguridad/estado_modulo.php';
 requerirModuloGlobal('OpenDoors', $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'validar');
 
+header('Permissions-Policy: camera=(), microphone=(), geolocation=(self)');
 header('Cache-Control: no-store');
 // El token viaja en la URL: no debe filtrarse por Referer ni indexarse
 header('Referrer-Policy: no-referrer');
@@ -26,7 +28,7 @@ if (is_string($token) && preg_match('/^[A-Za-z0-9]{1,250}$/', $token)) {
         $stmt = $pdo->prepare(
             'SELECT a.idAcceso AS id_acceso, a.activoDesde AS activo_desde, a.activoHasta AS activo_hasta, a.ejecutado, a.habilitado,
                     a.idLocal AS id_local, a.idEmpresa AS id_empresa,
-                    l.nombreLocal AS nombre_local, l.direccionLocal AS direccion_local, l.zonaHoraria,
+                    l.nombreLocal AS nombre_local, l.direccionLocal AS direccion_local, l.zonaHoraria, l.latitud, l.longitud,
                     l.aperturaEstado AS apertura_estado_local, l.accionar AS accionar_local,
                     (l.aperturaEstado = \'pendiente\' AND (l.accionar = 0 OR l.aperturaVenceEn <= UTC_TIMESTAMP())) AS resolver_local,
                     pendiente.idLocal AS local_pendiente,
@@ -85,18 +87,25 @@ $mensajes = [
 ];
 $aperturaPendiente = $estado === 'valido' && ($acceso['local_pendiente'] !== null
     || $acceso['apertura_estado_local'] === 'pendiente' || (int) $acceso['accionar_local'] !== 0);
+$ubicacionConfigurada = $estado === 'valido' && ubicacionLocalConfigurada($acceso['latitud'], $acceso['longitud']);
+$errorUbicacion = $estado === 'valido'
+    ? validarUbicacionAcceso($acceso['latitud'], $acceso['longitud'], $_POST['latitud'] ?? null,
+        $_POST['longitud'] ?? null, $_POST['precision'] ?? null)
+    : null;
 $mensajeDisponibilidad = $estado === 'valido'
-    ? ($aperturaPendiente
-        ? 'Hay una apertura en curso. Por favor, espera unos segundos; normalmente tarda menos de un minuto.'
-        : mensajeEstadoDispositivo($estadoDispositivo))
+    ? (!$ubicacionConfigurada ? $errorUbicacion
+        : ($aperturaPendiente
+            ? 'Hay una apertura en curso. Por favor, espera unos segundos; normalmente tarda menos de un minuto.'
+            : ($estadoDispositivo !== 'activo' ? mensajeEstadoDispositivo($estadoDispositivo) : $errorUbicacion)))
     : $mensajes[$estado];
-$puedeAbrir = $estado === 'valido' && !$aperturaPendiente && $estadoDispositivo === 'activo';
+$puedeAbrir = $estado === 'valido' && !$aperturaPendiente && $estadoDispositivo === 'activo' && $errorUbicacion === null;
 // Validación previa al clic en "Abrir puerta": responde el estado actual del acceso en JSON
 if ($esValidacion) {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
         'valido' => $puedeAbrir,
         'mensaje' => $mensajeDisponibilidad,
+        'ubicacionConfigurada' => $ubicacionConfigurada,
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }
@@ -143,12 +152,17 @@ if ($esValidacion) {
             </div>
             <div class="unico">Este enlace es de un único uso: se podrá volver a intentar si la apertura falla, pero no después de una apertura confirmada.</div>
 
-            <form method="post" action="<?= $h(parse_url($urlApiOrdenApertura, PHP_URL_PATH)) ?>" id="formAbrir" data-accion-estado="validar">
+            <form method="post" action="<?= $h(parse_url($urlApiOrdenApertura, PHP_URL_PATH)) ?>" id="formAbrir" data-accion-estado="validar" data-ubicacion="1">
                 <input type="hidden" name="token" value="<?= $h($token) ?>">
                 <input type="hidden" name="confirmar" value="1">
+                <input type="hidden" name="latitud">
+                <input type="hidden" name="longitud">
+                <input type="hidden" name="precision">
                 <button type="submit" class="btn" id="btnAbrir" <?= $puedeAbrir ? '' : 'disabled' ?>>Abrir puerta</button>
             </form>
             <div class="estado" id="estadoError" role="status" <?= $puedeAbrir ? 'hidden' : '' ?>><?= $h($mensajeDisponibilidad) ?></div>
+            <div class="estado" id="errorUbicacionEnvio" role="alert" hidden></div>
+            <button type="button" class="btn" id="reintentarUbicacion" hidden>Volver a verificar mi ubicación</button>
         <?php else: ?>
             <h1>Acceso al alojamiento</h1>
             <div class="estado"><?= $h($mensajes[$estado]) ?></div>
